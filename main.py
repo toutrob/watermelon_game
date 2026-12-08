@@ -9,6 +9,7 @@ import fonctions_creation_boule
 import RestartFunction
 import GameState
 import PygameStuff
+from GameState import BOX_LEFT, BOX_RIGHT, BOX_TOP_PYMUNK
 
 games_state = GameState.GameState()
 pygame_handler = PygameStuff.PygameStuff(games_state)
@@ -119,8 +120,6 @@ while games_state.running:
                         games_state.music_info = True
 
                 elif boutons.ANTIGRAVITY_CLICK_ZONE.collidepoint(mouse_pos):
-                    # Protection anti-missclick en 2 clics :
-                    # 1er clic = arme la barre pendant 2.5s | 2e clic = déclenche l'antigravité
                     if games_state.money_power >= games_state.antigravity_cost:
                         now_click = time.time()
                         if now_click < games_state.antigravity_armed_until:
@@ -137,14 +136,13 @@ while games_state.running:
                 elif boutons.QUIT_MENU_RECT.collidepoint(mouse_pos):
                     games_state.running = False
 
-                # 2. Lâcher d'une planète (zone restreinte autour de la cuve 380..820 pour ne jamais déborder sur les barres)
+                # 2. Lâcher d'une planète (zone autour de la cuve 400..880, séparée des pouvoirs à x=925)
                 elif (
                     not boutons.podium_visible
                     and games_state.can_create_planete
                     and not games_state.red_screen_playing
-                    and 380 <= mouse_pos[0] <= 820
+                    and (BOX_LEFT - 20) <= mouse_pos[0] <= (BOX_RIGHT + 20)
                 ):
-                    # Tout clic dans la zone de jeu désarme l'antigravité si elle avait été touchée par erreur
                     games_state.antigravity_armed_until = 0.0
 
                     current_type = games_state.selected_ball_type
@@ -171,7 +169,7 @@ while games_state.running:
             physic_space.space.step(1 / 120.0)
             physic_space.enforce_boundaries()
 
-        # Détection fiable des boules dont le BAS dépasse la ligne haute (bottom_y > 550)
+        # Détection fiable des boules dont le BAS dépasse la ligne haute (BOX_TOP_PYMUNK = 570)
         now = time.time()
         danger_balls_info = []
 
@@ -183,7 +181,7 @@ while games_state.running:
                 age = now - ball.spawn_time
                 bottom_y = body.position.y - ball.radius
 
-                if age > 0.5 and bottom_y > 550:
+                if age > 0.5 and bottom_y > BOX_TOP_PYMUNK:
                     if body not in games_state.time_elapsed:
                         games_state.time_elapsed[body] = now
                         ball.in_danger = False
@@ -230,7 +228,7 @@ while games_state.running:
         for ball in boules.Boules.instances:
             ball.draw()
 
-        # 3. Boule de prévisualisation + ligne de visée discrète
+        # 3. Boule de prévisualisation + ligne de visée
         if games_state.selected_ball_type is not None and not games_state.red_screen_playing:
             mouse_x = pygame.mouse.get_pos()[0]
             fonctions_creation_boule.create_preview_ball(

@@ -2,27 +2,28 @@ import math
 import time
 import pygame
 import pymunk
+from GameState import WINDOW_WIDTH, WINDOW_HEIGHT
 
 class Boules:
     instances = []
     _sprite_cache = {}
 
-    # Rouge spatial pastel partagé entre le clignotement de la boule et la barre circulaire
     DANGER_SPACE_RED = (225, 80, 110)
 
+    # Proportions équilibrées (Suika Game) pour une cuve de 440 x 520 px :
     # type_collision -> (rayon, masse, sprite, coeff_rotation, couleur_halo)
     BALL_CONFIG = {
-        5:  (16,  12,  "eris.png",        100, (190, 200, 220)),  # Eris
-        6:  (22,  24,  "pluto 2.5.png",   110, (215, 215, 215)),  # Pluto (#c1c1c1 éclairci)
-        7:  (30,  45,  "mercury 2.png",   120, (70, 140, 210)),   # Mercury 2 (#3475b6 éclairci)
-        8:  (39,  75,  "mars.png",        130, (255, 170, 115)),  # Mars (#f79d65 éclairci)
-        9:  (49,  120, "venus.png",       140, (255, 230, 105)),  # Venus (#f9dc5c éclairci)
-        10: (60,  180, "earth.png",       150, (75, 155, 255)),   # Earth
-        11: (72,  260, "neptune.png",     160, (20, 95, 185)),    # Neptune (#004690 éclairci)
-        12: (85,  360, "uranus.png",      170, (100, 165, 235)),  # Uranus (#5492d9 éclairci)
-        13: (99,  490, "saturne.png",     180, (145, 30, 215)),   # Saturne (#7209b7 éclairci)
-        14: (114, 650, "jupiter.png",     190, (255, 190, 100)),  # Jupiter (#fcaf58 éclairci)
-        15: (130, 850, "sun.png",         200, (255, 195, 45)),   # Sun (#fdb31b éclairci)
+        5:  (14,  10,  "eris.png",        100, (190, 200, 220)),  # Eris
+        6:  (19,  18,  "pluto 2.5.png",   110, (215, 215, 215)),  # Pluto (#c1c1c1 éclairci)
+        7:  (25,  31,  "mercury 2.png",   120, (70, 140, 210)),   # Mercury 2 (#3475b6 éclairci)
+        8:  (32,  51,  "mars.png",        130, (255, 170, 115)),  # Mars (#f79d65 éclairci)
+        9:  (40,  80,  "venus.png",       140, (255, 230, 105)),  # Venus (#f9dc5c éclairci)
+        10: (49,  120, "earth.png",       150, (75, 155, 255)),   # Earth
+        11: (59,  174, "neptune.png",     160, (20, 95, 185)),    # Neptune (#004690 éclairci)
+        12: (70,  245, "uranus.png",      170, (100, 165, 235)),  # Uranus (#5492d9 éclairci)
+        13: (81,  328, "saturne.png",     180, (145, 30, 215)),   # Saturne (#7209b7 éclairci)
+        14: (93,  432, "jupiter.png",     190, (255, 190, 100)),  # Jupiter (#fcaf58 éclairci)
+        15: (106, 562, "sun.png",         200, (255, 195, 45)),   # Sun (#fdb31b éclairci)
     }
 
     @classmethod
@@ -42,7 +43,7 @@ class Boules:
         self.space = space
         self.center = center
         self.actual_center = None
-        self.window_size = (1200, 700)
+        self.window_size = (WINDOW_WIDTH, WINDOW_HEIGHT)
 
         moment = pymunk.moment_for_circle(self.weight, 0, self.radius)
         self.center_masque = pymunk.Body(self.weight, moment)
@@ -118,10 +119,9 @@ class Boules:
             rect = rotated_image.get_rect(center=ball_pos)
             self.window.blit(rotated_image, rect.topleft)
 
-            # Clignotement rouge pastel semi-transparent (opacité max ~45% pour bien voir la planète)
             if self.in_danger:
                 pulse = 0.5 + 0.5 * math.sin(time.time() * 10.0)
-                overlay_alpha = int(25 + 90 * pulse)  # Entre 25 et 115 sur 255
+                overlay_alpha = int(25 + 90 * pulse)
                 mask = pygame.mask.from_surface(rotated_image)
                 tint_surf = mask.to_surface(
                     setcolor=(*self.DANGER_SPACE_RED, overlay_alpha),

@@ -4,6 +4,12 @@ import time
 import pygame
 import boutons
 from boules import Boules
+from GameState import (
+    WINDOW_SIZE, WINDOW_WIDTH, WINDOW_HEIGHT,
+    BOX_LEFT, BOX_RIGHT, BOX_WIDTH, BOX_HEIGHT,
+    BOX_TOP_SCREEN, BOX_BOTTOM_SCREEN, BOX_CENTER_X,
+    UFO_X, UFO_NEXT_TEXT_Y
+)
 
 class PygameStuff:
     pygame.init()
@@ -11,7 +17,8 @@ class PygameStuff:
 
     def __init__(self, game_state):
         self.game_state = game_state
-        self.window_size = (1200, 700)
+        self.window_size = WINDOW_SIZE
+        # Fenêtre 16:9 par défaut (1280 x 720), prête pour le passage en pygame.SCALED | pygame.FULLSCREEN
         self.window = pygame.display.set_mode(self.window_size)
         pygame.display.set_caption("Watermelon Game")
 
@@ -29,23 +36,32 @@ class PygameStuff:
         self.red_game_over.set_alpha(0)
         self.red_game_over.fill((225, 80, 110))
 
-        self.chamber_glass = pygame.Surface((400, 500), pygame.SRCALPHA)
+        # Fond vitré spatial de la cuve (440 x 520)
+        self.chamber_glass = pygame.Surface((BOX_WIDTH, BOX_HEIGHT), pygame.SRCALPHA)
         self.chamber_glass.fill((10, 14, 36, 90))
-        for gx in range(40, 400, 40):
-            pygame.draw.line(self.chamber_glass, (70, 120, 210, 18), (gx, 0), (gx, 500), 1)
-        for gy in range(40, 500, 40):
-            pygame.draw.line(self.chamber_glass, (70, 120, 210, 18), (0, gy), (400, gy), 1)
+        for gx in range(44, BOX_WIDTH, 44):
+            pygame.draw.line(self.chamber_glass, (70, 120, 210, 18), (gx, 0), (gx, BOX_HEIGHT), 1)
+        for gy in range(40, BOX_HEIGHT, 40):
+            pygame.draw.line(self.chamber_glass, (70, 120, 210, 18), (0, gy), (BOX_WIDTH, gy), 1)
 
         self.chamber_stars = [
-            [random.uniform(408, 792), random.uniform(155, 645), random.uniform(0.4, 1.4), random.choice([(140, 200, 255), (200, 160, 255), (255, 255, 255)])]
-            for _ in range(28)
+            [
+                random.uniform(BOX_LEFT + 8, BOX_RIGHT - 8),
+                random.uniform(BOX_TOP_SCREEN + 5, BOX_BOTTOM_SCREEN - 5),
+                random.uniform(0.4, 1.4),
+                random.choice([(140, 200, 255), (200, 160, 255), (255, 255, 255)])
+            ]
+            for _ in range(32)
         ]
 
         self.particles = []
         self.shockwaves = []
         self.floating_texts = []
 
-        self.background_image = pygame.image.load("espace watermelon game (2).png").convert()
+        # Mise à l'échelle propre du fond d'écran en 1280 x 720 (16:9)
+        raw_bg = pygame.image.load("espace watermelon game (2).png").convert()
+        self.background_image = pygame.transform.smoothscale(raw_bg, self.window_size)
+
         self.quit_image = pygame.transform.smoothscale(pygame.image.load('exit-run.png').convert_alpha(), (32, 32))
         self.restart_image = pygame.transform.smoothscale(pygame.image.load('restart.png').convert_alpha(), (32, 32))
         self.podium_image = pygame.transform.smoothscale(pygame.image.load('podium.png').convert_alpha(), (32, 32))
@@ -56,7 +72,7 @@ class PygameStuff:
             (34, 34)
         )
         self.image_boules_life_cycle = pygame.image.load('Design_sans_titre__3_-removebg-preview.png').convert_alpha()
-        self.life_cycle_rect = self.image_boules_life_cycle.get_rect(center=(200, 415))
+        self.life_cycle_rect = self.image_boules_life_cycle.get_rect(center=(210, 430))
 
         pygame.mixer.music.load('musique_fond.mp3')
         pygame.mixer.music.play(-1)
@@ -76,20 +92,20 @@ class PygameStuff:
         self.window.blit(panel, (x, y))
 
     def draw_chamber_backdrop(self):
-        self.window.blit(self.chamber_glass, (400, 150))
+        self.window.blit(self.chamber_glass, (BOX_LEFT, BOX_TOP_SCREEN))
 
         antigrav = self.game_state.can_draw_the_gravity_line
         for star in self.chamber_stars:
             if antigrav:
                 star[1] -= star[2] * 3.2
-                if star[1] < 155:
-                    star[1] = 645
-                    star[0] = random.uniform(408, 792)
+                if star[1] < BOX_TOP_SCREEN + 5:
+                    star[1] = BOX_BOTTOM_SCREEN - 5
+                    star[0] = random.uniform(BOX_LEFT + 8, BOX_RIGHT - 8)
             else:
                 star[1] += star[2] * 0.6
-                if star[1] > 645:
-                    star[1] = 155
-                    star[0] = random.uniform(408, 792)
+                if star[1] > BOX_BOTTOM_SCREEN - 5:
+                    star[1] = BOX_TOP_SCREEN + 5
+                    star[0] = random.uniform(BOX_LEFT + 8, BOX_RIGHT - 8)
 
             sx, sy = int(star[0]), int(star[1])
             if antigrav:
@@ -156,40 +172,45 @@ class PygameStuff:
                 255
             )
 
-        self._draw_plasma_beam((400, 150), (400, 650), beam_col)
-        self._draw_plasma_beam((800, 150), (800, 650), beam_col)
-        self._draw_plasma_beam((400, 650), (800, 650), beam_col)
+        self._draw_plasma_beam((BOX_LEFT, BOX_TOP_SCREEN), (BOX_LEFT, BOX_BOTTOM_SCREEN), beam_col)
+        self._draw_plasma_beam((BOX_RIGHT, BOX_TOP_SCREEN), (BOX_RIGHT, BOX_BOTTOM_SCREEN), beam_col)
+        self._draw_plasma_beam((BOX_LEFT, BOX_BOTTOM_SCREEN), (BOX_RIGHT, BOX_BOTTOM_SCREEN), beam_col)
 
         if self.game_state.can_draw_the_gravity_line:
-            self._draw_plasma_beam((400, 150), (800, 150), (0, 245, 255))
-            pts = [(400, 150)]
-            for x in range(425, 800, 25):
-                pts.append((x, 150 + random.randint(-5, 5)))
-            pts.append((800, 150))
+            self._draw_plasma_beam((BOX_LEFT, BOX_TOP_SCREEN), (BOX_RIGHT, BOX_TOP_SCREEN), (0, 245, 255))
+            pts = [(BOX_LEFT, BOX_TOP_SCREEN)]
+            for x in range(BOX_LEFT + 25, BOX_RIGHT, 25):
+                pts.append((x, BOX_TOP_SCREEN + random.randint(-5, 5)))
+            pts.append((BOX_RIGHT, BOX_TOP_SCREEN))
             pygame.draw.lines(self.window, (220, 255, 255), False, pts, 2)
 
-        for corner in [(400, 150), (800, 150), (400, 650), (800, 650)]:
+        corners = [
+            (BOX_LEFT, BOX_TOP_SCREEN),
+            (BOX_RIGHT, BOX_TOP_SCREEN),
+            (BOX_LEFT, BOX_BOTTOM_SCREEN),
+            (BOX_RIGHT, BOX_BOTTOM_SCREEN),
+        ]
+        for corner in corners:
             self._draw_emitter_node(corner, beam_col)
 
         self.window.blit(self.image_boules_life_cycle, self.life_cycle_rect.topleft)
 
-        self._draw_panel(20, 80, 235, 88)
+        self._draw_panel(24, 82, 240, 88)
         score_surf = self.font_score.render(f"Score : {self.game_state.score}", True, (255, 255, 255))
-        self.window.blit(score_surf, (35, 88))
+        self.window.blit(score_surf, (39, 90))
 
         best_score = max([self.game_state.score] + self.game_state.highscores) if self.game_state.highscores else self.game_state.score
         best_surf = self.font_sub.render(f"Record : {best_score}", True, (255, 215, 80))
-        self.window.blit(best_surf, (37, 134))
+        self.window.blit(best_surf, (41, 136))
 
         next_boule = self.font_next_boule.render("NEXT :", True, (20, 30, 55))
-        rect_next_boule = next_boule.get_rect(center=(1037, 122))
+        rect_next_boule = next_boule.get_rect(center=(UFO_X, UFO_NEXT_TEXT_Y))
         self.window.blit(next_boule, rect_next_boule)
 
     def draw_power_bars(self):
         diff = self.game_state.money_power - self.game_state.display_money_power
         self.game_state.display_money_power += diff * 0.2
 
-        # 1. Trou Noir : Violet Cosmique (150, 45, 245)
         boutons.draw_integrated_power_bar(
             self.window,
             boutons.DELETE_CLICK_ZONE,
@@ -202,7 +223,6 @@ class PygameStuff:
             active_text="CIBLEZ UNE PLANÈTE"
         )
 
-        # 2. Antigravité : Bleu Cyan Électrique (0, 150, 255)
         anti_text = ""
         if self.game_state.can_draw_the_gravity_line and self.game_state.time_without_gravity:
             rem = max(0.0, 3.0 - (time.time() - self.game_state.time_without_gravity))
@@ -254,7 +274,6 @@ class PygameStuff:
         })
 
     def trigger_blackhole_vfx(self, x, y, radius, color=(185, 75, 255)):
-        """Animation de disparition utilisant la couleur de la planète supprimée."""
         self.shockwaves.append({
             "x": x, "y": y,
             "r": radius + 35,
@@ -330,42 +349,39 @@ class PygameStuff:
             self.window.blit(txt_surf, pos)
 
     def delete_boule_message(self):
-        self._draw_panel(880, 310, 295, 64, border_color=(180, 90, 255))
+        self._draw_panel(920, 325, 300, 64, border_color=(180, 90, 255))
         msg1 = self.font_delete_boule.render("Cliquez sur une planète à aspirer", True, (255, 255, 255))
         msg2 = self.font_delete_boule.render("(Clic droit ou barre : Annuler)", True, (215, 185, 255))
-        self.window.blit(msg1, msg1.get_rect(center=(1027, 330)))
-        self.window.blit(msg2, msg2.get_rect(center=(1027, 353)))
+        self.window.blit(msg1, msg1.get_rect(center=(1070, 345)))
+        self.window.blit(msg2, msg2.get_rect(center=(1070, 368)))
 
     def draw_pause_overlay(self):
         overlay = pygame.Surface(self.window_size, pygame.SRCALPHA)
         overlay.fill((8, 12, 28, 195))
         self.window.blit(overlay, (0, 0))
 
-        self._draw_panel(380, 250, 440, 190, border_color=(100, 180, 255), bg_alpha=240)
+        self._draw_panel(BOX_CENTER_X - 220, 265, 440, 190, border_color=(100, 180, 255), bg_alpha=240)
         title = self.font_score_menu.render("JEU EN PAUSE", True, (255, 255, 255))
         sub = self.font_sub.render("Cliquez sur la fenêtre ou appuyez sur P pour reprendre", True, (180, 215, 255))
-        self.window.blit(title, title.get_rect(center=(600, 315)))
-        self.window.blit(sub, sub.get_rect(center=(600, 375)))
+        self.window.blit(title, title.get_rect(center=(BOX_CENTER_X, 330)))
+        self.window.blit(sub, sub.get_rect(center=(BOX_CENTER_X, 390)))
 
     def _draw_podium_and_list(self, center_x, podium_bottom_y, step_scale=1.0):
-        """Dessine un podium visuel pour le Top 3 (2e à gauche, 1er au centre, 3e à droite) + liste 4e et 5e."""
         scores = list(self.game_state.highscores[:5])
         while len(scores) < 5:
             scores.append(0)
 
         step_w = 128
         gap = 14
-        # Configuration : (index_score, rang, x_centre, hauteur, couleur_principale, couleur_fond)
         podium_steps = [
-            (1, 2, center_x - step_w - gap, int(92 * step_scale),  (195, 210, 230), (45, 58, 88, 215)),   # 2e (Argent)
-            (0, 1, center_x,                int(128 * step_scale), (255, 215, 55),  (75, 60, 20, 225)),   # 1er (Or)
-            (2, 3, center_x + step_w + gap, int(68 * step_scale),  (230, 145, 85),  (70, 42, 28, 215)),   # 3e (Bronze)
+            (1, 2, center_x - step_w - gap, int(92 * step_scale),  (195, 210, 230), (45, 58, 88, 215)),
+            (0, 1, center_x,                int(128 * step_scale), (255, 215, 55),  (75, 60, 20, 225)),
+            (2, 3, center_x + step_w + gap, int(68 * step_scale),  (230, 145, 85),  (70, 42, 28, 215)),
         ]
 
         for idx, rank, cx, h, main_col, bg_col in podium_steps:
             step_rect = pygame.Rect(cx - step_w // 2, podium_bottom_y - h, step_w, h)
 
-            # Colonne du podium
             step_surf = pygame.Surface((step_w, h), pygame.SRCALPHA)
             pygame.draw.rect(step_surf, bg_col, (0, 0, step_w, h), border_top_left_radius=12, border_top_right_radius=12)
             pygame.draw.rect(
@@ -375,19 +391,16 @@ class PygameStuff:
             )
             self.window.blit(step_surf, step_rect.topleft)
 
-            # Médaille du rang (1, 2, 3) sur la marche
             medal_y = step_rect.top + 26
             pygame.draw.circle(self.window, (20, 26, 48), (cx, medal_y), 17)
             pygame.draw.circle(self.window, main_col, (cx, medal_y), 17, 2)
             rank_surf = self.font_podium_rank.render(str(rank), True, main_col)
             self.window.blit(rank_surf, rank_surf.get_rect(center=(cx, medal_y)))
 
-            # Score affiché au-dessus de la marche
             score_txt = f"{scores[idx]} pts"
             score_surf = self.font_podium_score.render(score_txt, True, main_col if rank == 1 else (240, 245, 255))
             self.window.blit(score_surf, score_surf.get_rect(center=(cx, step_rect.top - 18)))
 
-        # Socle lumineux sous le podium
         total_w = step_w * 3 + gap * 2 + 20
         pygame.draw.line(
             self.window, (120, 165, 240),
@@ -395,7 +408,6 @@ class PygameStuff:
             (center_x + total_w // 2, podium_bottom_y), 3
         )
 
-        # Liste classique en dessous pour les 4e et 5e places
         list_start_y = podium_bottom_y + 20
         row_w = 380
         row_h = 38
@@ -414,11 +426,11 @@ class PygameStuff:
             self.window.blit(val_lbl, val_lbl.get_rect(midright=(row_rect.right - 22, row_rect.centery)))
 
     def highscores_visibles(self):
-        self._draw_panel(290, 80, 620, 520, border_color=(255, 215, 90), bg_alpha=240)
+        self._draw_panel(BOX_CENTER_X - 310, 90, 620, 530, border_color=(255, 215, 90), bg_alpha=240)
         title = self.font_score_menu.render("MEILLEURS SCORES", True, (255, 215, 90))
-        self.window.blit(title, title.get_rect(center=(600, 135)))
+        self.window.blit(title, title.get_rect(center=(BOX_CENTER_X, 145)))
 
-        self._draw_podium_and_list(center_x=600, podium_bottom_y=415, step_scale=1.0)
+        self._draw_podium_and_list(center_x=BOX_CENTER_X, podium_bottom_y=430, step_scale=1.0)
 
     def game_over_screen(self):
         self.red_screen.stop()
@@ -431,12 +443,12 @@ class PygameStuff:
         overlay.fill((8, 10, 24, 215))
         self.window.blit(overlay, (0, 0))
 
-        self._draw_panel(290, 55, 620, 585, border_color=(255, 80, 60), bg_alpha=240)
+        self._draw_panel(BOX_CENTER_X - 310, 60, 620, 595, border_color=(255, 80, 60), bg_alpha=240)
 
         msg = self.font_end.render("GAME OVER", True, (255, 70, 50))
-        self.window.blit(msg, msg.get_rect(center=(600, 110)))
+        self.window.blit(msg, msg.get_rect(center=(BOX_CENTER_X, 118)))
 
         score_surf = self.font_score.render(f"Score final : {self.game_state.score}", True, (255, 255, 255))
-        self.window.blit(score_surf, score_surf.get_rect(center=(600, 172)))
+        self.window.blit(score_surf, score_surf.get_rect(center=(BOX_CENTER_X, 180)))
 
-        self._draw_podium_and_list(center_x=600, podium_bottom_y=410, step_scale=0.9)
+        self._draw_podium_and_list(center_x=BOX_CENTER_X, podium_bottom_y=425, step_scale=0.9)

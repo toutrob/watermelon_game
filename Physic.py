@@ -3,6 +3,9 @@ import time
 import pygame
 import pymunk
 import boules
+from GameState import (
+    WINDOW_HEIGHT, BOX_LEFT, BOX_RIGHT, BOX_TOP_PYMUNK, BOX_BOTTOM_PYMUNK
+)
 
 class Physic:
     def __init__(self, game_state, pygame_handler):
@@ -10,17 +13,20 @@ class Physic:
         self.space.gravity = (0, -1100)
         self.space.damping = 0.99
 
-        shape1 = pymunk.Segment(self.space.static_body, (400, 750), (400, 50), 4)
+        top_wall_y = WINDOW_HEIGHT + 50
+        floor_y = BOX_BOTTOM_PYMUNK + 3
+
+        shape1 = pymunk.Segment(self.space.static_body, (BOX_LEFT, top_wall_y), (BOX_LEFT, BOX_BOTTOM_PYMUNK), 4)
         shape1.friction = 0.22
         shape1.elasticity = 0.2
         self.space.add(shape1)
 
-        shape2 = pymunk.Segment(self.space.static_body, (800, 750), (800, 50), 4)
+        shape2 = pymunk.Segment(self.space.static_body, (BOX_RIGHT, top_wall_y), (BOX_RIGHT, BOX_BOTTOM_PYMUNK), 4)
         shape2.friction = 0.22
         shape2.elasticity = 0.2
         self.space.add(shape2)
 
-        shape3 = pymunk.Segment(self.space.static_body, (400, 53), (800, 53), 4)
+        shape3 = pymunk.Segment(self.space.static_body, (BOX_LEFT, floor_y), (BOX_RIGHT, floor_y), 4)
         shape3.friction = 0.25
         shape3.elasticity = 0.1
         self.space.add(shape3)
@@ -34,17 +40,18 @@ class Physic:
             return
         self.pygame_handler.antigravity_sound.play()
 
+        floor_y = BOX_BOTTOM_PYMUNK + 3
         for ball in boules.Boules.instances:
             bx, by = ball.center_masque.position
-            min_x = 400 + ball.radius + 4
-            max_x = 800 - ball.radius - 4
-            max_y = 550 - ball.radius - 5
+            min_x = BOX_LEFT + ball.radius + 4
+            max_x = BOX_RIGHT - ball.radius - 4
+            max_y = BOX_TOP_PYMUNK - ball.radius - 5
             clamped_x = max(min_x, min(max_x, bx))
-            clamped_y = min(max_y, max(53 + ball.radius + 3, by))
+            clamped_y = min(max_y, max(floor_y + ball.radius + 3, by))
             ball.center_masque.position = (clamped_x, clamped_y)
             ball.center_masque.velocity = (ball.center_masque.velocity.x * 0.5, 180)
 
-        self.shape4 = pymunk.Segment(self.space.static_body, (400, 550), (800, 550), 5)
+        self.shape4 = pymunk.Segment(self.space.static_body, (BOX_LEFT, BOX_TOP_PYMUNK), (BOX_RIGHT, BOX_TOP_PYMUNK), 5)
         self.shape4.friction = 0.22
         self.shape4.elasticity = 0.15
         self.space.add(self.shape4)
@@ -57,14 +64,15 @@ class Physic:
 
     def enforce_boundaries(self):
         antigrav = self.game_state.can_draw_the_gravity_line
+        floor_y = BOX_BOTTOM_PYMUNK + 3
         for ball in boules.Boules.instances:
             bx, by = ball.center_masque.position
             vx, vy = ball.center_masque.velocity
             r = ball.radius
 
-            min_x = 400 + r + 2
-            max_x = 800 - r - 2
-            min_y = 53 + r + 2
+            min_x = BOX_LEFT + r + 2
+            max_x = BOX_RIGHT - r - 2
+            min_y = floor_y + r + 2
 
             new_x, new_y = bx, by
             new_vx, new_vy = vx, vy
@@ -81,7 +89,7 @@ class Physic:
                 new_vy = max(0, vy)
 
             if antigrav:
-                max_y = 550 - r - 3
+                max_y = BOX_TOP_PYMUNK - r - 3
                 if by > max_y:
                     new_y = max_y
                     new_vy = min(0, vy)
@@ -117,7 +125,6 @@ class Physic:
         planet_color = (185, 75, 255)
         if hovered_ball is not None:
             bx, by = hovered_ball.get_screen_pos()
-            # Récupère la couleur stockée de la planète ciblée
             cfg = boules.Boules.BALL_CONFIG.get(hovered_ball.type)
             if cfg is not None:
                 planet_color = cfg[4]
@@ -143,7 +150,6 @@ class Physic:
                 if event.button == 1 and hovered_ball is not None:
                     bx, by = hovered_ball.get_screen_pos()
                     self.pygame_handler.delete_boules_sound.play()
-                    # Utilise la couleur de la planète pour l'animation de disparition
                     self.pygame_handler.trigger_blackhole_vfx(bx, by, hovered_ball.radius, planet_color)
 
                     self.game_state.time_elapsed.pop(hovered_ball.center_masque, None)

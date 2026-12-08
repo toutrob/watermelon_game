@@ -1,18 +1,20 @@
 import math
 import time
 import pygame
+from GameState import BOX_CENTER_X
 
 podium_visible = False
 
-RESTART_GAMEOVER_RECT = pygame.Rect(490, 560, 220, 52)
-RESTART_MENU_RECT = pygame.Rect(20, 20, 44, 44)
-QUIT_MENU_RECT = pygame.Rect(80, 20, 44, 44)
-PODIUM_MENU_RECT = pygame.Rect(140, 20, 44, 44)
-SOUND_MENU_RECT = pygame.Rect(200, 20, 44, 44)
+# Bouton Rejouer centré sur la fenêtre 1280x720 (x_centre = 640)
+RESTART_GAMEOVER_RECT = pygame.Rect(BOX_CENTER_X - 110, 580, 220, 52)
+RESTART_MENU_RECT = pygame.Rect(24, 22, 44, 44)
+QUIT_MENU_RECT = pygame.Rect(84, 22, 44, 44)
+PODIUM_MENU_RECT = pygame.Rect(144, 22, 44, 44)
+SOUND_MENU_RECT = pygame.Rect(204, 22, 44, 44)
 
-# Barres décalées à x=890 pour éviter tout faux clic près du bord droit de la cuve (x=800)
-DELETE_CLICK_ZONE = pygame.Rect(890, 390, 280, 58)
-ANTIGRAVITY_CLICK_ZONE = pygame.Rect(890, 475, 280, 58)
+# Barres centrées dans la colonne droite (860..1280 -> x=925..1215), loin de la cuve
+DELETE_CLICK_ZONE = pygame.Rect(925, 405, 290, 58)
+ANTIGRAVITY_CLICK_ZONE = pygame.Rect(925, 490, 290, 58)
 
 DELETE_BOULE_RECT = DELETE_CLICK_ZONE
 ANTIGRAVITY_RECT = ANTIGRAVITY_CLICK_ZONE
@@ -71,11 +73,9 @@ def draw_integrated_power_bar(
     w, h = rect.width, rect.height
     radius = h // 2
 
-    # 1. Fond uniforme de la capsule
     bg_alpha = 235 if hovered else 205
     pygame.draw.rect(surf, (14, 20, 44, bg_alpha), (0, 0, w, h), border_radius=radius)
 
-    # 2. Remplissage unique dans la couleur du pouvoir
     if active or armed:
         fill_ratio = 1.0
         fill_col = (
@@ -113,7 +113,6 @@ def draw_integrated_power_bar(
             border_bottom_right_radius=radius
         )
 
-    # 3. Bordure extérieure
     if active or armed:
         border_col = (255, 235, 110)
         border_w = 3
@@ -135,7 +134,6 @@ def draw_integrated_power_bar(
 
     pygame.draw.rect(surf, border_col, (0, 0, w, h), width=border_w, border_radius=radius)
 
-    # 4. Médaillon circulaire à gauche intégrant l'icône
     medallion_center = (radius, radius)
     medallion_bg = (
         _clamp(theme_color[0] * 0.35),
@@ -154,7 +152,6 @@ def draw_integrated_power_bar(
     icon_rect = icon_to_draw.get_rect(center=medallion_center)
     surf.blit(icon_to_draw, icon_rect)
 
-    # 5. Textes centrés dans la partie droite
     text_center_x = radius + (w - radius) // 2
     title_surf = _font_bar_title.render(title, True, (225, 235, 255))
     surf.blit(title_surf, title_surf.get_rect(center=(text_center_x, h // 2 - 11)))

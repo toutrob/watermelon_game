@@ -2,6 +2,30 @@ import random
 import time
 import high_score
 
+# Constantes globales de mise en page 16:9 (prêt pour le futur mode Fullscreen)
+WINDOW_WIDTH = 1280
+WINDOW_HEIGHT = 720
+WINDOW_SIZE = (WINDOW_WIDTH, WINDOW_HEIGHT)
+
+# Dimensions de la cuve (440 x 520 px, centrée horizontalement sur 640)
+BOX_WIDTH = 440
+BOX_HEIGHT = 520
+BOX_CENTER_X = WINDOW_WIDTH // 2          # 640
+BOX_LEFT = BOX_CENTER_X - BOX_WIDTH // 2  # 420
+BOX_RIGHT = BOX_CENTER_X + BOX_WIDTH // 2 # 860
+BOX_TOP_SCREEN = 150
+BOX_BOTTOM_SCREEN = BOX_TOP_SCREEN + BOX_HEIGHT  # 670
+
+# Coordonnées Pymunk correspondantes (y_pymunk = WINDOW_HEIGHT - y_screen)
+BOX_TOP_PYMUNK = WINDOW_HEIGHT - BOX_TOP_SCREEN       # 570
+BOX_BOTTOM_PYMUNK = WINDOW_HEIGHT - BOX_BOTTOM_SCREEN # 50
+
+# Position de la soucoupe volante (recalculée proportionnellement de 1200x700 vers 1280x720)
+UFO_X = 1106
+UFO_NEXT_TEXT_Y = 125
+UFO_NEXT_BALL_Y = 192
+
+
 class GameState:
     BASE_ANTIGRAVITY_COST = 500
     BASE_DELETE_COST = 900
@@ -14,7 +38,7 @@ class GameState:
         self.display_money_power = 0.0
         self.antigravity_cost = self.BASE_ANTIGRAVITY_COST
         self.delete_cost = self.BASE_DELETE_COST
-        self.antigravity_armed_until = 0.0  # Sécurité anti-missclick
+        self.antigravity_armed_until = 0.0
 
         self.highscores = high_score.load_highscores()
         self.game_over = False

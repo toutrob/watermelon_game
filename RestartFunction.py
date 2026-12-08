@@ -16,6 +16,7 @@ def restart_game(game_state, pygame_handler, physic_space):
     game_state.display_money_power = 0.0
     game_state.antigravity_cost = game_state.BASE_ANTIGRAVITY_COST
     game_state.delete_cost = game_state.BASE_DELETE_COST
+    game_state.antigravity_armed_until = 0.0
 
     game_state.can_draw_the_gravity_line = False
     game_state.can_delete_a_boule = False

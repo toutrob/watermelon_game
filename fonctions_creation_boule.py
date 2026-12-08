@@ -4,6 +4,10 @@ import time
 import pygame
 import boules
 from boules import Boules, Boule1, Boule2, Boule3, Boule4, Boule5
+from GameState import (
+    BOX_LEFT, BOX_RIGHT, BOX_CENTER_X, BOX_BOTTOM_SCREEN,
+    WINDOW_HEIGHT, UFO_X, UFO_NEXT_BALL_Y
+)
 
 PREVIEW_MAP = {
     1: ("eris.png",      Boules.BALL_CONFIG[5][0], Boule1, Boules.BALL_CONFIG[5][4]),
@@ -13,17 +17,17 @@ PREVIEW_MAP = {
     5: ("venus.png",     Boules.BALL_CONFIG[9][0], Boule5, Boules.BALL_CONFIG[9][4]),
 }
 
-_smooth_preview_x = 600.0
+_smooth_preview_x = float(BOX_CENTER_X)
 
 def get_clamped_drop_x(mouse_x, ball_type):
     _, radius, _, _ = PREVIEW_MAP.get(ball_type, PREVIEW_MAP[1])
-    min_x = 400 + radius + 4
-    max_x = 800 - radius - 4
+    min_x = BOX_LEFT + radius + 4
+    max_x = BOX_RIGHT - radius - 4
     return max(min_x, min(max_x, mouse_x))
 
 def _get_landing_y(drop_x, start_y):
     """Calcule la hauteur d'impact sur la boule la plus haute en dessous ou le fond de la cuve."""
-    landing_y = 644
+    landing_y = BOX_BOTTOM_SCREEN - 6
     for ball in boules.Boules.instances:
         bx, by = ball.get_screen_pos()
         if by > start_y:
@@ -47,7 +51,6 @@ def _draw_discreet_aim_line(window, x, start_y, end_y, color):
         alpha = int(100 * (1.0 - 0.35 * progress))
         pygame.draw.line(line_surf, (*color, alpha), (4, y), (4, min(height, y + 7)), 2)
 
-    # Point d'impact au bout de la ligne
     pygame.draw.circle(line_surf, (*color, 120), (4, height - 3), 3)
     window.blit(line_surf, (x - 4, start_y))
 
@@ -58,7 +61,8 @@ def create_planete(window, space, position_x, ball_type):
 
     _, _, planet_cls, _ = PREVIEW_MAP[ball_type]
     clamped_x = get_clamped_drop_x(position_x, ball_type)
-    planete = planet_cls(window, (clamped_x + decalage, 640), space, is_merge=False)
+    spawn_y_pymunk = WINDOW_HEIGHT - 65
+    planete = planet_cls(window, (clamped_x + decalage, spawn_y_pymunk), space, is_merge=False)
     planete.gravity()
     planete.center_masque.velocity = (0, -280)
 
@@ -71,14 +75,12 @@ def create_preview_ball(window, space, mouse_pos, ball_type, Next_Bouboule):
         draw_x = int(_smooth_preview_x)
 
         t = time.time()
-        bob_y = 50 + int(math.sin(t * 5.0) * 3)
+        bob_y = 55 + int(math.sin(t * 5.0) * 3)
 
-        # Ligne de visée sous la boule (alpha 100/255)
         start_line_y = bob_y + radius + 10
         end_line_y = _get_landing_y(draw_x, start_line_y)
         _draw_discreet_aim_line(window, draw_x, start_line_y, end_line_y, glow_col)
 
-        # Halo doux autour de la boule
         halo_surf = pygame.Surface((radius * 2 + 24, radius * 2 + 24), pygame.SRCALPHA)
         pulse = int(50 + 25 * math.sin(t * 6.0))
         pygame.draw.circle(halo_surf, (*glow_col, pulse), (radius + 12, radius + 12), radius + 8)
@@ -89,14 +91,14 @@ def create_preview_ball(window, space, mouse_pos, ball_type, Next_Bouboule):
         rect = image.get_rect(center=(draw_x, bob_y))
         window.blit(image, rect.topleft)
     else:
-        pygame.draw.circle(window, (0, 0, 0), (mouse_pos, 50), 10)
+        pygame.draw.circle(window, (0, 0, 0), (mouse_pos, 55), 10)
 
 def next_ball(window, space, next_ball_type, anim_start_time=0.0):
     if next_ball_type in PREVIEW_MAP:
         sprite_name, radius, _, glow_col = PREVIEW_MAP[next_ball_type]
         t = time.time()
-        center_x = 1037
-        center_y = 187 + int(math.sin(t * 3.8) * 6)
+        center_x = UFO_X
+        center_y = UFO_NEXT_BALL_Y + int(math.sin(t * 3.8) * 6)
 
         holo_surf = pygame.Surface((130, 130), pygame.SRCALPHA)
         ring_r1 = int(radius + 10 + 4 * math.sin(t * 4.5))
@@ -118,4 +120,4 @@ def next_ball(window, space, next_ball_type, anim_start_time=0.0):
         rect = rotated.get_rect(center=(center_x, center_y))
         window.blit(rotated, rect.topleft)
     else:
-        pygame.draw.circle(window, (0, 0, 0), (1037, 187), 10)
+        pygame.draw.circle(window, (0, 0, 0), (UFO_X, UFO_NEXT_BALL_Y), 10)
