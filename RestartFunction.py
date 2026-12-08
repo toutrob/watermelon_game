@@ -3,13 +3,15 @@ import high_score
 import boules
 
 def restart_game(game_state, pygame_handler, physic_space):
-    if game_state.score > 0:
+    if not game_state.score_saved and game_state.score > 0:
         game_state.highscores.append(game_state.score)
         game_state.highscores = sorted(game_state.highscores, reverse=True)[:5]
         high_score.save_highscores(game_state.highscores)
 
     game_state.game_over = False
+    game_state.game_over_panel_visible = True
     game_state.game_over_sound_played = False
+    game_state.score_saved = False
     game_state.paused = False
     game_state.score = 0
     game_state.money_power = 0

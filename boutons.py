@@ -7,47 +7,58 @@ from GameState import BOX_CENTER_X
 podium_visible = False
 settings_visible = False
 
-# Coordonnées logiques (base 1280x720)
-RESTART_GAMEOVER_RECT = pygame.Rect(BOX_CENTER_X - 110, 580, 220, 52)
+# Boutons du panneau Game Over (côte à côte en bas de la fenêtre modale)
+RESTART_GAMEOVER_RECT = pygame.Rect(BOX_CENTER_X - 210, 580, 200, 50)
+CLOSE_GAMEOVER_RECT = pygame.Rect(BOX_CENTER_X + 10, 580, 200, 50)
 
+# Boutons Game Over placés en bas à droite (alignés sous les pouvoirs, x=966..1256)
+GAMEOVER_REOPEN_RECT = pygame.Rect(966, 646, 140, 48)
+GAMEOVER_QUICK_RESTART_RECT = pygame.Rect(1116, 646, 140, 48)
+
+# Boutons menu en haut à gauche
 RESTART_MENU_RECT = pygame.Rect(24, 22, 44, 44)
 QUIT_MENU_RECT = pygame.Rect(82, 22, 44, 44)
 PODIUM_MENU_RECT = pygame.Rect(140, 22, 44, 44)
 SOUND_MENU_RECT = pygame.Rect(198, 22, 44, 44)
 SETTINGS_MENU_RECT = pygame.Rect(256, 22, 44, 44)
 
+# Barres de pouvoirs à droite
 DELETE_CLICK_ZONE = pygame.Rect(966, 405, 290, 58)
 ANTIGRAVITY_CLICK_ZONE = pygame.Rect(966, 490, 290, 58)
 
 DELETE_BOULE_RECT = DELETE_CLICK_ZONE
 ANTIGRAVITY_RECT = ANTIGRAVITY_CLICK_ZONE
 
-# Zones interactives du panneau Paramètres (Mode, Résolution, FPS, Mise en veille Bêta, Volumes)
-SETTINGS_PANEL_RECT = pygame.Rect(BOX_CENTER_X - 310, 38, 620, 632)
-BTN_WINDOWED_RECT = pygame.Rect(375, 128, 255, 38)
-BTN_FULLSCREEN_RECT = pygame.Rect(650, 128, 255, 38)
+# Zones interactives du panneau Paramètres
+SETTINGS_PANEL_RECT = pygame.Rect(BOX_CENTER_X - 310, 36, 620, 648)
+BTN_WINDOWED_RECT = pygame.Rect(375, 122, 255, 36)
+BTN_FULLSCREEN_RECT = pygame.Rect(650, 122, 255, 36)
 
 RES_BUTTON_RECTS = {
-    (960, 540):   pygame.Rect(375, 204, 123, 38),
-    (1280, 720):  pygame.Rect(511, 204, 123, 38),
-    (1600, 900):  pygame.Rect(646, 204, 123, 38),
-    (1920, 1080): pygame.Rect(782, 204, 123, 38),
+    (960, 540):   pygame.Rect(375, 190, 123, 36),
+    (1280, 720):  pygame.Rect(511, 190, 123, 36),
+    (1600, 900):  pygame.Rect(646, 190, 123, 36),
+    (1920, 1080): pygame.Rect(782, 190, 123, 36),
 }
 
 FPS_BUTTON_RECTS = {
-    30:  pygame.Rect(375, 280, 167, 38),
-    60:  pygame.Rect(556, 280, 167, 38),
-    120: pygame.Rect(738, 280, 167, 38),
+    30:  pygame.Rect(375, 258, 167, 36),
+    60:  pygame.Rect(556, 258, 167, 36),
+    120: pygame.Rect(738, 258, 167, 36),
 }
 
-BTN_SLEEP_OFF_RECT = pygame.Rect(375, 356, 255, 38)
-BTN_SLEEP_ON_RECT = pygame.Rect(650, 356, 255, 38)
+BTN_SHOW_FPS_OFF_RECT = pygame.Rect(375, 326, 255, 36)
+BTN_SHOW_FPS_ON_RECT = pygame.Rect(650, 326, 255, 36)
 
-MUSIC_SLIDER_RECT = pygame.Rect(375, 440, 455, 12)
-SFX_SLIDER_RECT = pygame.Rect(375, 504, 455, 12)
-SETTINGS_CLOSE_RECT = pygame.Rect(BOX_CENTER_X - 95, 592, 190, 44)
+BTN_SLEEP_OFF_RECT = pygame.Rect(375, 394, 255, 36)
+BTN_SLEEP_ON_RECT = pygame.Rect(650, 394, 255, 36)
+
+MUSIC_SLIDER_RECT = pygame.Rect(375, 472, 455, 12)
+SFX_SLIDER_RECT = pygame.Rect(375, 530, 455, 12)
+SETTINGS_CLOSE_RECT = pygame.Rect(BOX_CENTER_X - 95, 608, 190, 44)
 
 _font_button = None
+_font_inspect_btn = None
 _font_bar_title = None
 _font_bar_val = None
 _fonts_scale = None
@@ -68,11 +79,12 @@ def _clamp(val):
 
 
 def _init_fonts():
-    global _font_button, _font_bar_title, _font_bar_val, _fonts_scale
+    global _font_button, _font_inspect_btn, _font_bar_title, _font_bar_val, _fonts_scale
     cur_scale = settings_manager.get_scale()
     if _font_button is None or _fonts_scale != cur_scale:
         _fonts_scale = cur_scale
-        _font_button = pygame.font.SysFont('nirmala ui', max(12, settings_manager.sc(28)), bold=True)
+        _font_button = pygame.font.SysFont('nirmala ui', max(12, settings_manager.sc(26)), bold=True)
+        _font_inspect_btn = pygame.font.SysFont('nirmala ui', max(11, settings_manager.sc(19)), bold=True)
         _font_bar_title = pygame.font.SysFont('nirmala ui', max(10, settings_manager.sc(15)), bold=True)
         _font_bar_val = pygame.font.SysFont('nirmala ui', max(10, settings_manager.sc(15)), bold=True)
         clear_caches()
@@ -284,6 +296,51 @@ def draw_restart_button(window):
     text_rect = text.get_rect(center=r.center)
     window.blit(text, text_rect)
     return RESTART_GAMEOVER_RECT
+
+
+def draw_close_gameover_button(window):
+    """Bouton Fermer sur l'écran Game Over pour inspecter le plateau et ses erreurs."""
+    _init_fonts()
+    hovered = CLOSE_GAMEOVER_RECT.collidepoint(settings_manager.get_mouse_pos())
+    color = (55, 78, 138) if hovered else (32, 46, 86)
+    border = (165, 205, 255) if hovered else (105, 140, 210)
+    r = settings_manager.sr(CLOSE_GAMEOVER_RECT)
+    br = max(4, settings_manager.sc(12))
+    pygame.draw.rect(window, color, r, border_radius=br)
+    pygame.draw.rect(window, border, r, width=max(1, settings_manager.sc(2)), border_radius=br)
+
+    text = _get_cached_text("btn", _font_button, "Fermer", (235, 244, 255))
+    text_rect = text.get_rect(center=r.center)
+    window.blit(text, text_rect)
+    return CLOSE_GAMEOVER_RECT
+
+
+def draw_gameover_inspect_bar(window):
+    """Affiche les boutons Game Over et Rejouer en bas à droite quand l'écran de fin est fermé."""
+    _init_fonts()
+    mouse_pos = settings_manager.get_mouse_pos()
+    br = max(4, settings_manager.sc(11))
+    bw = max(1, settings_manager.sc(2))
+
+    # 1. Bouton pour rouvrir l'écran Game Over
+    hov_reopen = GAMEOVER_REOPEN_RECT.collidepoint(mouse_pos)
+    r_reopen = settings_manager.sr(GAMEOVER_REOPEN_RECT)
+    col_reopen = (210, 65, 70) if hov_reopen else (155, 42, 52)
+    pygame.draw.rect(window, col_reopen, r_reopen, border_radius=br)
+    pygame.draw.rect(window, (255, 165, 165), r_reopen, width=bw, border_radius=br)
+    txt_reopen = _get_cached_text("insp", _font_inspect_btn, "Game Over", (255, 245, 245))
+    window.blit(txt_reopen, txt_reopen.get_rect(center=r_reopen.center))
+
+    # 2. Bouton Rejouer rapide
+    hov_restart = GAMEOVER_QUICK_RESTART_RECT.collidepoint(mouse_pos)
+    r_restart = settings_manager.sr(GAMEOVER_QUICK_RESTART_RECT)
+    col_restart = (50, 220, 110) if hov_restart else (30, 185, 85)
+    pygame.draw.rect(window, col_restart, r_restart, border_radius=br)
+    pygame.draw.rect(window, (220, 255, 230), r_restart, width=bw, border_radius=br)
+    txt_restart = _get_cached_text("insp", _font_inspect_btn, "Rejouer", (15, 25, 20))
+    window.blit(txt_restart, txt_restart.get_rect(center=r_restart.center))
+
+    return GAMEOVER_REOPEN_RECT, GAMEOVER_QUICK_RESTART_RECT
 
 
 def draw_quit_button_menu(window, quit_image):

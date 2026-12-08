@@ -6,6 +6,7 @@ settings_manager.enable_windows_dpi_awareness()
 
 import pygame
 import pymunk
+import high_score
 import Collisions
 import Physic
 import boutons
@@ -38,6 +39,7 @@ for ball_type in range(5, 16):
 
 clock = pygame.time.Clock()
 DROP_COOLDOWN_MS = 180
+DROP_ZONE_MARGIN = 75  # Élargit la zone de clic autour de la cuve (345..935) sans toucher aux pouvoirs (966)
 
 
 def render_frozen_scene():
@@ -74,6 +76,7 @@ def freeze_while_paused(for_settings=False):
         pygame.mixer.pause()
         render_frozen_scene()
         pygame_handler.draw_pause_overlay()
+        pygame_handler.draw_fps_counter(clock.get_fps())
         pygame_handler.present()
     else:
         boutons.settings_visible = True
@@ -89,6 +92,7 @@ def freeze_while_paused(for_settings=False):
                 if not for_settings:
                     render_frozen_scene()
                     pygame_handler.draw_pause_overlay()
+                    pygame_handler.draw_fps_counter(clock.get_fps())
                     pygame_handler.present()
             elif for_settings:
                 if ev.type == pygame.KEYDOWN and ev.key == pygame.K_ESCAPE:
@@ -114,6 +118,7 @@ def freeze_while_paused(for_settings=False):
             else:
                 render_frozen_scene()
                 pygame_handler.draw_settings_menu()
+                pygame_handler.draw_fps_counter(clock.get_fps())
                 pygame_handler.present()
                 clock.tick(min(60, pygame_handler.settings["fps"]))
         else:
@@ -158,10 +163,11 @@ while games_state.running:
             if time.time() >= pygame_handler.ignore_focus_loss_until:
                 freeze_while_paused(for_settings=False)
         elif event.type == pygame.KEYDOWN and event.key in (pygame.K_p, pygame.K_ESCAPE):
-            if boutons.podium_visible:
-                boutons.podium_visible = False
-            else:
-                freeze_while_paused(for_settings=False)
+            if not games_state.game_over:
+                if boutons.podium_visible:
+                    boutons.podium_visible = False
+                else:
+                    freeze_while_paused(for_settings=False)
 
     if not games_state.running:
         break
@@ -224,12 +230,12 @@ while games_state.running:
                 elif boutons.QUIT_MENU_RECT.collidepoint(mouse_pos):
                     games_state.running = False
 
-                # 2. Lâcher d'une planète dans la cuve
+                # 2. Lâcher d'une planète (zone élargie à ±75px autour de la cuve : 345..935)
                 elif (
                     not boutons.podium_visible
                     and games_state.can_create_planete
                     and not games_state.red_screen_playing
-                    and (BOX_LEFT - 20) <= mouse_pos[0] <= (BOX_RIGHT + 20)
+                    and (BOX_LEFT - DROP_ZONE_MARGIN) <= mouse_pos[0] <= (BOX_RIGHT + DROP_ZONE_MARGIN)
                 ):
                     games_state.antigravity_armed_until = 0.0
 
@@ -280,10 +286,13 @@ while games_state.running:
                             ball.in_danger = True
                             danger_balls_info.append((ball, danger_elapsed))
                             if danger_elapsed >= 3.0:
-                                if games_state.score > 0:
+                                if not games_state.score_saved and games_state.score > 0:
                                     games_state.highscores.append(games_state.score)
                                     games_state.highscores = sorted(games_state.highscores, reverse=True)[:5]
+                                    high_score.save_highscores(games_state.highscores)
+                                    games_state.score_saved = True
                                 games_state.game_over = True
+                                games_state.game_over_panel_visible = True
                 else:
                     ball.in_danger = False
                     games_state.time_elapsed.pop(body, None)
@@ -354,20 +363,57 @@ while games_state.running:
             pygame_handler.highscores_visibles()
 
     else:
-        pygame_handler.window.blit(pygame_handler.background_image, (0, 0))
-        pygame_handler.draw_chamber_backdrop(update=False)
-        for ball in boules.Boules.instances:
-            ball.draw(pygame_handler.window, freeze_rotation=True)
-        pygame_handler.affichage_image()
+        render_frozen_scene()
 
-        pygame_handler.game_over_screen()
-        restart_rect = boutons.draw_restart_button(pygame_handler.window)
+        if games_state.game_over_panel_visible:
+            pygame_handler.game_over_screen()
+            restart_rect = boutons.draw_restart_button(pygame_handler.window)
+            close_rect = boutons.draw_close_gameover_button(pygame_handler.window)
 
-        for event in events:
-            if event.type == pygame.MOUSEBUTTONDOWN and event.button == 1:
-                if restart_rect.collidepoint(settings_manager.get_mouse_pos()):
-                    RestartFunction.restart_game(games_state, pygame_handler, physic_space)
+            for event in events:
+                if event.type == pygame.KEYDOWN and event.key == pygame.K_ESCAPE:
+                    games_state.game_over_panel_visible = False
+                elif event.type == pygame.MOUSEBUTTONDOWN and event.button == 1:
+                    mouse_pos = settings_manager.get_mouse_pos()
+                    if restart_rect.collidepoint(mouse_pos):
+                        boutons.close_all_menus()
+                        RestartFunction.restart_game(games_state, pygame_handler, physic_space)
+                    elif close_rect.collidepoint(mouse_pos):
+                        games_state.game_over_panel_visible = False
+        else:
+            # Mode inspection du plateau : boutons Game Over / Rejouer en bas à droite
+            reopen_rect, quick_restart_rect = boutons.draw_gameover_inspect_bar(pygame_handler.window)
 
+            if boutons.podium_visible:
+                pygame_handler.highscores_visibles()
+
+            for event in events:
+                if event.type == pygame.KEYDOWN and event.key == pygame.K_ESCAPE:
+                    if boutons.podium_visible:
+                        boutons.podium_visible = False
+                    else:
+                        games_state.game_over_panel_visible = True
+                elif event.type == pygame.MOUSEBUTTONDOWN and event.button == 1:
+                    mouse_pos = settings_manager.get_mouse_pos()
+                    if reopen_rect.collidepoint(mouse_pos):
+                        boutons.podium_visible = False
+                        games_state.game_over_panel_visible = True
+                    elif quick_restart_rect.collidepoint(mouse_pos) or boutons.RESTART_MENU_RECT.collidepoint(mouse_pos):
+                        boutons.close_all_menus()
+                        RestartFunction.restart_game(games_state, pygame_handler, physic_space)
+                    elif boutons.QUIT_MENU_RECT.collidepoint(mouse_pos):
+                        games_state.running = False
+                    elif boutons.PODIUM_MENU_RECT.collidepoint(mouse_pos):
+                        boutons.toggle_podium()
+                    elif boutons.SOUND_MENU_RECT.collidepoint(mouse_pos):
+                        if games_state.music_info:
+                            pygame.mixer.music.pause()
+                            games_state.music_info = False
+                        else:
+                            pygame.mixer.music.unpause()
+                            games_state.music_info = True
+
+    pygame_handler.draw_fps_counter(clock.get_fps())
     clock.tick(target_fps)
     pygame_handler.present()
 

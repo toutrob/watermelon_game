@@ -20,6 +20,7 @@ DEFAULT_SETTINGS = {
     "fullscreen": False,
     "resolution": [1280, 720],
     "fps": 60,
+    "show_fps": False,
     "physics_sleep": False,
     "music_volume": 0.6,
     "sfx_volume": 0.7,
@@ -105,6 +106,7 @@ def load_settings():
         "fullscreen": DEFAULT_SETTINGS["fullscreen"],
         "resolution": list(DEFAULT_SETTINGS["resolution"]),
         "fps": DEFAULT_SETTINGS["fps"],
+        "show_fps": DEFAULT_SETTINGS["show_fps"],
         "physics_sleep": DEFAULT_SETTINGS["physics_sleep"],
         "music_volume": DEFAULT_SETTINGS["music_volume"],
         "sfx_volume": DEFAULT_SETTINGS["sfx_volume"],
@@ -125,6 +127,9 @@ def load_settings():
 
         if data.get("fps") in AVAILABLE_FPS:
             settings["fps"] = int(data["fps"])
+
+        if isinstance(data.get("show_fps"), bool):
+            settings["show_fps"] = data["show_fps"]
 
         if isinstance(data.get("physics_sleep"), bool):
             settings["physics_sleep"] = data["physics_sleep"]

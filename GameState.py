@@ -2,7 +2,7 @@ import random
 import time
 import high_score
 
-# Constantes globales de mise en page 16:9 (prêt pour le futur mode Fullscreen)
+# Constantes globales de mise en page 16:9
 WINDOW_WIDTH = 1280
 WINDOW_HEIGHT = 720
 WINDOW_SIZE = (WINDOW_WIDTH, WINDOW_HEIGHT)
@@ -20,7 +20,7 @@ BOX_BOTTOM_SCREEN = BOX_TOP_SCREEN + BOX_HEIGHT  # 670
 BOX_TOP_PYMUNK = WINDOW_HEIGHT - BOX_TOP_SCREEN       # 570
 BOX_BOTTOM_PYMUNK = WINDOW_HEIGHT - BOX_BOTTOM_SCREEN # 50
 
-# Position de la soucoupe volante (alignée sur l'arrière-plan 1280x720 et la colonne droite)
+# Position de la soucoupe volante
 UFO_X = 1106
 UFO_NEXT_TEXT_Y = 125
 UFO_NEXT_BALL_Y = 192
@@ -33,6 +33,7 @@ class GameState:
     def __init__(self):
         self.score = 0
         self.texte = f"Score : {self.score}"
+        self.score_saved = False
 
         self.money_power = 0
         self.display_money_power = 0.0
@@ -42,6 +43,7 @@ class GameState:
 
         self.highscores = high_score.load_highscores()
         self.game_over = False
+        self.game_over_panel_visible = True
         self.game_over_sound_played = False
         self.paused = False
 

@@ -39,6 +39,9 @@ class PygameStuff:
         self._cached_score_surf = None
         self._cached_best_val = None
         self._cached_best_surf = None
+        self._cached_fps_val = None
+        self._cached_fps_color = None
+        self._cached_fps_surf = None
 
         self.apply_display_settings(save=False, rebuild_assets=False)
         pygame.display.set_caption("Watermelon Game")
@@ -88,10 +91,10 @@ class PygameStuff:
         ]
         self.apply_audio_settings(save=False)
 
-    def _create_panel_surface(self, w, h, border_color=(90, 120, 200), bg_alpha=185):
+    def _create_panel_surface(self, w, h, border_color=(90, 120, 200), bg_alpha=185, radius=14):
         rw = max(4, settings_manager.sc(w))
         rh = max(4, settings_manager.sc(h))
-        br = max(4, settings_manager.sc(14))
+        br = max(4, settings_manager.sc(radius))
         bw = max(1, settings_manager.sc(2))
         panel = pygame.Surface((rw, rh), pygame.SRCALPHA)
         pygame.draw.rect(panel, (15, 20, 42, bg_alpha), panel.get_rect(), border_radius=br)
@@ -109,6 +112,9 @@ class PygameStuff:
         self._danger_bar_surf_cache.clear()
         self._cached_score_val = None
         self._cached_best_val = None
+        self._cached_fps_val = None
+        self._cached_fps_color = None
+        self._cached_fps_surf = None
 
         self.font_score = pygame.font.SysFont('nirmala ui', max(14, sc(32)), bold=True)
         self.font_sub = pygame.font.SysFont('nirmala ui', max(11, sc(18)), bold=True)
@@ -126,6 +132,7 @@ class PygameStuff:
         self.red_game_over.fill((225, 80, 110))
 
         self.score_panel_surf = self._create_panel_surface(240, 88)
+        self.fps_badge_surf = self._create_panel_surface(104, 34, border_color=(85, 130, 210), bg_alpha=195, radius=10)
         self.next_boule_surf = self.font_next_boule.render("NEXT :", True, (20, 30, 55))
         self.next_boule_rect = self.next_boule_surf.get_rect(center=settings_manager.sp(UFO_X, UFO_NEXT_TEXT_Y))
 
@@ -259,6 +266,31 @@ class PygameStuff:
 
         pygame.display.flip()
 
+    def draw_fps_counter(self, current_fps):
+        """Affiche le compteur de FPS en haut à droite si l'option est activée."""
+        if not self.settings.get("show_fps", False):
+            return
+
+        fps_int = int(round(current_fps))
+        target = self.settings.get("fps", 60)
+        if fps_int >= target * 0.85:
+            col = (120, 245, 175)
+        elif fps_int >= target * 0.60:
+            col = (255, 215, 95)
+        else:
+            col = (255, 110, 115)
+
+        if self._cached_fps_val != fps_int or self._cached_fps_color != col:
+            self._cached_fps_val = fps_int
+            self._cached_fps_color = col
+            self._cached_fps_surf = self.font_small.render(f"{fps_int} FPS", True, col)
+
+        badge_x = WINDOW_WIDTH - 24 - 104  # 1152 -> marge 24px du bord droit
+        badge_y = 20
+        self.window.blit(self.fps_badge_surf, settings_manager.sp(badge_x, badge_y))
+        center_pos = settings_manager.sp(badge_x + 52, badge_y + 17)
+        self.window.blit(self._cached_fps_surf, self._cached_fps_surf.get_rect(center=center_pos))
+
     def _update_slider_value(self, slider_name, mouse_x):
         rect = boutons.MUSIC_SLIDER_RECT if slider_name == "music" else boutons.SFX_SLIDER_RECT
         ratio = (mouse_x - rect.left) / max(1, rect.width)
@@ -313,6 +345,19 @@ class PygameStuff:
                         self.settings["fps"] = fps_val
                         settings_manager.save_settings(self.settings)
                     return
+
+            # Option : Compteur de FPS en haut à droite
+            if boutons.BTN_SHOW_FPS_OFF_RECT.collidepoint(mouse_pos):
+                if self.settings["show_fps"]:
+                    self.settings["show_fps"] = False
+                    settings_manager.save_settings(self.settings)
+                return
+
+            if boutons.BTN_SHOW_FPS_ON_RECT.collidepoint(mouse_pos):
+                if not self.settings["show_fps"]:
+                    self.settings["show_fps"] = True
+                    settings_manager.save_settings(self.settings)
+                return
 
             # Option Bêta : Mise en veille physique Pymunk
             if boutons.BTN_SLEEP_OFF_RECT.collidepoint(mouse_pos):
@@ -417,49 +462,56 @@ class PygameStuff:
         self.window.blit(self.settings_panel_surf, settings_manager.sp(pr.x, pr.y))
 
         title = self.font_score_menu.render("PARAMÈTRES", True, (130, 210, 255))
-        self.window.blit(title, title.get_rect(center=settings_manager.sp(BOX_CENTER_X, 74)))
+        self.window.blit(title, title.get_rect(center=settings_manager.sp(BOX_CENTER_X, 70)))
 
         # 1. Mode d'affichage
         lbl_mode = self.font_sub.render("Mode d'affichage", True, (200, 220, 255))
-        self.window.blit(lbl_mode, settings_manager.sp(375, 102))
+        self.window.blit(lbl_mode, settings_manager.sp(375, 98))
         is_fs = self.settings["fullscreen"]
         self._draw_settings_option_btn(boutons.BTN_WINDOWED_RECT, "Fenêtré", selected=not is_fs)
         self._draw_settings_option_btn(boutons.BTN_FULLSCREEN_RECT, "Plein Écran (F11)", selected=is_fs)
 
         # 2. Résolution de rendu
         lbl_res = self.font_sub.render("Résolution de rendu (16:9)", True, (200, 220, 255))
-        self.window.blit(lbl_res, settings_manager.sp(375, 178))
+        self.window.blit(lbl_res, settings_manager.sp(375, 166))
         cur_res = tuple(self.settings["resolution"])
         for res, rect in boutons.RES_BUTTON_RECTS.items():
             self._draw_settings_option_btn(rect, f"{res[0]}×{res[1]}", selected=(cur_res == res))
 
         # 3. Fréquence d'images (FPS)
         lbl_fps = self.font_sub.render("Fréquence d'images (FPS)", True, (200, 220, 255))
-        self.window.blit(lbl_fps, settings_manager.sp(375, 254))
+        self.window.blit(lbl_fps, settings_manager.sp(375, 234))
         cur_fps = self.settings["fps"]
         for fps_val, rect in boutons.FPS_BUTTON_RECTS.items():
             self._draw_settings_option_btn(rect, f"{fps_val} FPS", selected=(cur_fps == fps_val))
 
-        # 4. Mise en veille physique Pymunk (Option Bêta, désactivée par défaut)
+        # 4. Compteur de FPS (haut droit)
+        lbl_show_fps = self.font_sub.render("Compteur de FPS", True, (200, 220, 255))
+        self.window.blit(lbl_show_fps, settings_manager.sp(375, 302))
+        show_fps = self.settings["show_fps"]
+        self._draw_settings_option_btn(boutons.BTN_SHOW_FPS_OFF_RECT, "Masqué", selected=not show_fps)
+        self._draw_settings_option_btn(boutons.BTN_SHOW_FPS_ON_RECT, "Affiché", selected=show_fps)
+
+        # 5. Mise en veille physique Pymunk (Option Bêta)
         lbl_sleep = self.font_sub.render("Mise en veille physique (Bêta)", True, (200, 220, 255))
-        self.window.blit(lbl_sleep, settings_manager.sp(375, 330))
+        self.window.blit(lbl_sleep, settings_manager.sp(375, 370))
         sleep_on = self.settings["physics_sleep"]
         self._draw_settings_option_btn(boutons.BTN_SLEEP_OFF_RECT, "Désactivé", selected=not sleep_on)
         self._draw_settings_option_btn(boutons.BTN_SLEEP_ON_RECT, "Activé (Bêta)", selected=sleep_on, beta_active=True)
 
-        # 5. Volume Musique
+        # 6. Volume Musique
         lbl_mus = self.font_sub.render("Volume Musique", True, (200, 220, 255))
-        self.window.blit(lbl_mus, settings_manager.sp(375, 408))
+        self.window.blit(lbl_mus, settings_manager.sp(375, 442))
         self._draw_volume_slider(boutons.MUSIC_SLIDER_RECT, self.settings["music_volume"], (0, 160, 255))
 
-        # 6. Volume Effets sonores
+        # 7. Volume Effets sonores
         lbl_sfx = self.font_sub.render("Volume Effets sonores", True, (200, 220, 255))
-        self.window.blit(lbl_sfx, settings_manager.sp(375, 472))
+        self.window.blit(lbl_sfx, settings_manager.sp(375, 500))
         self._draw_volume_slider(boutons.SFX_SLIDER_RECT, self.settings["sfx_volume"], (155, 75, 255))
 
         # Raccourcis
         hint = self.font_small.render("Raccourcis : F11 (Plein Écran)   •   P / Échap (Pause)", True, (150, 175, 220))
-        self.window.blit(hint, hint.get_rect(center=settings_manager.sp(BOX_CENTER_X, 554)))
+        self.window.blit(hint, hint.get_rect(center=settings_manager.sp(BOX_CENTER_X, 574)))
 
         # Bouton Fermer
         mouse_pos = settings_manager.get_mouse_pos()
