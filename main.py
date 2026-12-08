@@ -1,4 +1,9 @@
 import time
+import settings_manager
+
+# Doit être appelé AVANT toute initialisation de Pygame / SDL
+settings_manager.enable_windows_dpi_awareness()
+
 import pygame
 import pymunk
 import Collisions
@@ -9,7 +14,6 @@ import fonctions_creation_boule
 import RestartFunction
 import GameState
 import PygameStuff
-import settings_manager
 from GameState import BOX_LEFT, BOX_RIGHT, BOX_TOP_PYMUNK
 
 games_state = GameState.GameState()
@@ -49,7 +53,7 @@ def render_frozen_scene():
         )
     pygame_handler.affichage_image()
     pygame_handler.update_and_draw_vfx(update=False)
-    pygame_handler.draw_power_bars()
+    pygame_handler.draw_power_bars(dt=0.0)
     boutons.draw_restart_button_menu(pygame_handler.window, pygame_handler.restart_image)
     boutons.draw_quit_button_menu(pygame_handler.window, pygame_handler.quit_image)
     boutons.draw_podium_button_menu(pygame_handler.window, pygame_handler.podium_image)
@@ -111,11 +115,10 @@ def freeze_while_paused(for_settings=False):
                 render_frozen_scene()
                 pygame_handler.draw_settings_menu()
                 pygame_handler.present()
-                clock.tick(30)
+                clock.tick(min(60, pygame_handler.settings["fps"]))
         else:
             clock.tick(15)
 
-    # Décale tous les chronomètres du temps passé figé
     paused_duration = time.time() - pause_start
     for b in list(games_state.time_elapsed.keys()):
         games_state.time_elapsed[b] += paused_duration
@@ -130,6 +133,20 @@ def freeze_while_paused(for_settings=False):
 
 
 while games_state.running:
+    target_fps = pygame_handler.settings["fps"]
+    dt = 1.0 / target_fps
+
+    # Sous-étapes physiques : 2 à 30 FPS (60 Hz), 2 à 60 FPS (120 Hz), 1 à 120 FPS (120 Hz)
+    if target_fps == 30:
+        physics_substeps = 2
+        physics_dt = 1.0 / 60.0
+    elif target_fps == 60:
+        physics_substeps = 2
+        physics_dt = 1.0 / 120.0
+    else:
+        physics_substeps = 1
+        physics_dt = 1.0 / 120.0
+
     events = pygame.event.get()
 
     for event in events:
@@ -236,8 +253,8 @@ while games_state.running:
                     pygame.time.set_timer(pygame.USEREVENT, DROP_COOLDOWN_MS)
 
         # Simulation physique
-        for _ in range(2):
-            physic_space.space.step(1 / 120.0)
+        for _ in range(physics_substeps):
+            physic_space.space.step(physics_dt)
             physic_space.enforce_boundaries()
 
         # Détection des boules dont le BAS dépasse la ligne haute (BOX_TOP_PYMUNK = 570)
@@ -280,8 +297,8 @@ while games_state.running:
 
         # Gestion sonore de l'alerte
         if danger_balls_info:
-            pygame.mixer.music.pause()
             if not games_state.red_screen_playing:
+                pygame.mixer.music.pause()
                 pygame_handler.red_screen.play()
                 games_state.red_screen_playing = True
         else:
@@ -293,18 +310,18 @@ while games_state.running:
 
         # 1. Fond d'écran + Intérieur spatial de la cuve
         pygame_handler.window.blit(pygame_handler.background_image, (0, 0))
-        pygame_handler.draw_chamber_backdrop(update=True)
+        pygame_handler.draw_chamber_backdrop(update=True, dt=dt)
 
         # 2. Dessin des boules
         for ball in boules.Boules.instances:
-            ball.draw(pygame_handler.window)
+            ball.draw(pygame_handler.window, dt=dt)
 
         # 3. Boule de prévisualisation + ligne de visée
         if games_state.selected_ball_type is not None and not games_state.red_screen_playing:
             mouse_x = settings_manager.get_mouse_pos()[0]
             fonctions_creation_boule.create_preview_ball(
                 pygame_handler.window, physic_space.space, mouse_x,
-                games_state.selected_ball_type, games_state.next_Bouboule
+                games_state.selected_ball_type, games_state.next_Bouboule, dt=dt
             )
 
         # 4. Prochaine planète animée dans la soucoupe
@@ -324,8 +341,8 @@ while games_state.running:
         # 6. Cadre plasma, barre circulaire rouge, VFX et barres de pouvoirs
         pygame_handler.affichage_image()
         pygame_handler.draw_danger_zone_and_balls(danger_balls_info)
-        pygame_handler.update_and_draw_vfx(update=True)
-        pygame_handler.draw_power_bars()
+        pygame_handler.update_and_draw_vfx(update=True, dt=dt)
+        pygame_handler.draw_power_bars(dt=dt)
 
         boutons.draw_restart_button_menu(pygame_handler.window, pygame_handler.restart_image)
         boutons.draw_quit_button_menu(pygame_handler.window, pygame_handler.quit_image)
@@ -351,7 +368,7 @@ while games_state.running:
                 if restart_rect.collidepoint(settings_manager.get_mouse_pos()):
                     RestartFunction.restart_game(games_state, pygame_handler, physic_space)
 
-    clock.tick(60)
+    clock.tick(target_fps)
     pygame_handler.present()
 
 pygame.quit()

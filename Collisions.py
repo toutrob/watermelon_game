@@ -74,14 +74,14 @@ def collision_callback(arbiter, space, data, window, game_state, pygame_handler)
             new_radius = cfg[0]
             effect_color = cfg[4]
 
-            spawn_x = max(BOX_LEFT + new_radius + 3, min(BOX_RIGHT - new_radius - 3, mid_x))
-            spawn_y = max(floor_y + new_radius + 3, mid_y)
+            spawn_x = max(BOX_LEFT + 4 + new_radius, min(BOX_RIGHT - 4 - new_radius, mid_x))
+            spawn_y = max(floor_y + 4 + new_radius, mid_y)
 
             if game_state.can_draw_the_gravity_line:
-                spawn_y = min(BOX_TOP_PYMUNK - new_radius - 4, spawn_y)
+                spawn_y = min(BOX_TOP_PYMUNK - 5 - new_radius, spawn_y)
 
             planet_cls = BALL_CLASSES[new_shape_type]
-            planet = planet_cls(window, (spawn_x, spawn_y), space_obj, is_merge=True)
+            planet = planet_cls(pygame_handler.window, (spawn_x, spawn_y), space_obj, is_merge=True)
             planet.gravity()
 
             if inherited_alert_time is not None and (spawn_y - new_radius > BOX_TOP_PYMUNK):
@@ -92,20 +92,28 @@ def collision_callback(arbiter, space, data, window, game_state, pygame_handler)
             screen_y = WINDOW_HEIGHT - int(spawn_y)
             pygame_handler.trigger_merge_vfx(screen_x, screen_y, new_radius, effect_color, gain_score)
 
+            # Réveil ciblé des planètes proches ou au-dessus + légère onde de poussée
             for other in Boules.instances:
                 if other is not planet:
                     dx = other.center_masque.position.x - spawn_x
                     dy = other.center_masque.position.y - spawn_y
-                    dist = math.hypot(dx, dy)
+                    wake_reach = new_radius + other.radius + 140
+                    dist_sq = dx * dx + dy * dy
+                    if dist_sq < wake_reach * wake_reach or dy > -new_radius:
+                        other.center_masque.activate()
+
                     reach = new_radius + other.radius + 26
-                    if 0 < dist < reach:
-                        push = (1.0 - dist / reach) * 65
+                    if 0 < dist_sq < reach * reach:
+                        dist = math.sqrt(dist_sq)
+                        push = (1.0 - dist / reach) * 60
                         vx, vy = other.center_masque.velocity
                         other.center_masque.velocity = (
                             vx + (dx / dist) * push,
                             vy + (dy / dist) * push * 0.5
                         )
         else:
+            for other in Boules.instances:
+                other.center_masque.activate()
             screen_x = int(mid_x)
             screen_y = WINDOW_HEIGHT - int(mid_y)
             pygame_handler.trigger_merge_vfx(screen_x, screen_y, 120, (255, 195, 45), gain_score)

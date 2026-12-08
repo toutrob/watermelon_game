@@ -22,26 +22,45 @@ ANTIGRAVITY_CLICK_ZONE = pygame.Rect(966, 490, 290, 58)
 DELETE_BOULE_RECT = DELETE_CLICK_ZONE
 ANTIGRAVITY_RECT = ANTIGRAVITY_CLICK_ZONE
 
-# Zones interactives du panneau Paramètres
-SETTINGS_PANEL_RECT = pygame.Rect(BOX_CENTER_X - 310, 85, 620, 550)
-BTN_WINDOWED_RECT = pygame.Rect(375, 196, 255, 44)
-BTN_FULLSCREEN_RECT = pygame.Rect(650, 196, 255, 44)
+# Zones interactives du panneau Paramètres (Mode, Résolution, FPS, Mise en veille Bêta, Volumes)
+SETTINGS_PANEL_RECT = pygame.Rect(BOX_CENTER_X - 310, 38, 620, 632)
+BTN_WINDOWED_RECT = pygame.Rect(375, 128, 255, 38)
+BTN_FULLSCREEN_RECT = pygame.Rect(650, 128, 255, 38)
 
 RES_BUTTON_RECTS = {
-    (960, 540):   pygame.Rect(376, 288, 123, 42),
-    (1280, 720):  pygame.Rect(511, 288, 123, 42),
-    (1600, 900):  pygame.Rect(646, 288, 123, 42),
-    (1920, 1080): pygame.Rect(781, 288, 123, 42),
+    (960, 540):   pygame.Rect(375, 204, 123, 38),
+    (1280, 720):  pygame.Rect(511, 204, 123, 38),
+    (1600, 900):  pygame.Rect(646, 204, 123, 38),
+    (1920, 1080): pygame.Rect(782, 204, 123, 38),
 }
 
-MUSIC_SLIDER_RECT = pygame.Rect(375, 392, 455, 12)
-SFX_SLIDER_RECT = pygame.Rect(375, 472, 455, 12)
-SETTINGS_CLOSE_RECT = pygame.Rect(BOX_CENTER_X - 95, 562, 190, 44)
+FPS_BUTTON_RECTS = {
+    30:  pygame.Rect(375, 280, 167, 38),
+    60:  pygame.Rect(556, 280, 167, 38),
+    120: pygame.Rect(738, 280, 167, 38),
+}
+
+BTN_SLEEP_OFF_RECT = pygame.Rect(375, 356, 255, 38)
+BTN_SLEEP_ON_RECT = pygame.Rect(650, 356, 255, 38)
+
+MUSIC_SLIDER_RECT = pygame.Rect(375, 440, 455, 12)
+SFX_SLIDER_RECT = pygame.Rect(375, 504, 455, 12)
+SETTINGS_CLOSE_RECT = pygame.Rect(BOX_CENTER_X - 95, 592, 190, 44)
 
 _font_button = None
 _font_bar_title = None
 _font_bar_val = None
 _fonts_scale = None
+
+_btn_bg_cache = {}
+_bar_surf_cache = {}
+_text_cache = {}
+
+
+def clear_caches():
+    _btn_bg_cache.clear()
+    _bar_surf_cache.clear()
+    _text_cache.clear()
 
 
 def _clamp(val):
@@ -56,6 +75,18 @@ def _init_fonts():
         _font_button = pygame.font.SysFont('nirmala ui', max(12, settings_manager.sc(28)), bold=True)
         _font_bar_title = pygame.font.SysFont('nirmala ui', max(10, settings_manager.sc(15)), bold=True)
         _font_bar_val = pygame.font.SysFont('nirmala ui', max(10, settings_manager.sc(15)), bold=True)
+        clear_caches()
+
+
+def _get_cached_text(font_id, font_obj, text, color):
+    key = (font_id, text, color)
+    surf = _text_cache.get(key)
+    if surf is None:
+        if len(_text_cache) > 128:
+            _text_cache.clear()
+        surf = font_obj.render(text, True, color)
+        _text_cache[key] = surf
+    return surf
 
 
 def _draw_styled_btn_bg(window, rect, active=False):
@@ -64,19 +95,27 @@ def _draw_styled_btn_bg(window, rect, active=False):
 
     r = settings_manager.sr(rect)
     pad = max(2, settings_manager.sc(4))
-    br = max(4, settings_manager.sc(12))
-    bw = max(1, settings_manager.sc(2))
+    state = "active" if active else ("hover" if hovered else "idle")
+    key = (r.width, r.height, pad, state)
 
-    bg_surf = pygame.Surface((r.width + pad * 2, r.height + pad * 2), pygame.SRCALPHA)
-    if active:
-        bg_color = (30, 120, 220, 225)
-        border_color = (150, 230, 255)
-    else:
-        bg_color = (18, 24, 52, 195) if not hovered else (45, 60, 115, 235)
-        border_color = (110, 170, 255) if hovered else (65, 90, 155)
+    bg_surf = _btn_bg_cache.get(key)
+    if bg_surf is None:
+        br = max(4, settings_manager.sc(12))
+        bw = max(1, settings_manager.sc(2))
+        bg_surf = pygame.Surface((r.width + pad * 2, r.height + pad * 2), pygame.SRCALPHA)
+        if state == "active":
+            bg_color = (30, 120, 220, 225)
+            border_color = (150, 230, 255)
+        elif state == "hover":
+            bg_color = (45, 60, 115, 235)
+            border_color = (110, 170, 255)
+        else:
+            bg_color = (18, 24, 52, 195)
+            border_color = (65, 90, 155)
+        pygame.draw.rect(bg_surf, bg_color, bg_surf.get_rect(), border_radius=br)
+        pygame.draw.rect(bg_surf, border_color, bg_surf.get_rect(), width=bw, border_radius=br)
+        _btn_bg_cache[key] = bg_surf
 
-    pygame.draw.rect(bg_surf, bg_color, bg_surf.get_rect(), border_radius=br)
-    pygame.draw.rect(bg_surf, border_color, bg_surf.get_rect(), width=bw, border_radius=br)
     window.blit(bg_surf, (r.x - pad, r.y - pad))
     return hovered
 
@@ -109,7 +148,7 @@ def draw_integrated_power_bar(
     window, rect, icon_img, title, current_pts, cost_pts, theme_color,
     active=False, active_text="", armed=False
 ):
-    """Barre de progression unique en résolution native avec icône intégrée."""
+    """Barre de progression unique en résolution native avec surface et textes mis en cache."""
     _init_fonts()
     t = time.time()
     mouse_pos = settings_manager.get_mouse_pos()
@@ -120,7 +159,13 @@ def draw_integrated_power_bar(
     r = settings_manager.sr(rect)
     w, h = r.width, r.height
     radius = h // 2
-    surf = pygame.Surface((w, h), pygame.SRCALPHA)
+
+    surf_key = (w, h)
+    surf = _bar_surf_cache.get(surf_key)
+    if surf is None:
+        surf = pygame.Surface((w, h), pygame.SRCALPHA)
+        _bar_surf_cache[surf_key] = surf
+    surf.fill((0, 0, 0, 0))
 
     bg_alpha = 235 if hovered else 205
     pygame.draw.rect(surf, (14, 20, 44, bg_alpha), (0, 0, w, h), border_radius=radius)
@@ -194,8 +239,8 @@ def draw_integrated_power_bar(
     pygame.draw.circle(surf, border_col, medallion_center, medallion_r, max(1, settings_manager.sc(2)))
 
     if active or ready or armed:
-        angle = math.sin(t * (9.0 if armed else 5.0)) * 10.0
-        icon_to_draw = pygame.transform.rotate(icon_img, angle)
+        angle = int(round(math.sin(t * (9.0 if armed else 5.0)) * 10.0))
+        icon_to_draw = icon_img if angle == 0 else pygame.transform.rotate(icon_img, angle)
     else:
         icon_to_draw = icon_img
 
@@ -203,7 +248,7 @@ def draw_integrated_power_bar(
     surf.blit(icon_to_draw, icon_rect)
 
     text_center_x = radius + (w - radius) // 2
-    title_surf = _font_bar_title.render(title, True, (225, 235, 255))
+    title_surf = _get_cached_text("title", _font_bar_title, title, (225, 235, 255))
     surf.blit(title_surf, title_surf.get_rect(center=(text_center_x, h // 2 - settings_manager.sc(11))))
 
     if active:
@@ -219,7 +264,7 @@ def draw_integrated_power_bar(
         status_txt = f"{int(current_pts)} / {cost_pts} pts"
         status_col = (255, 255, 255)
 
-    val_surf = _font_bar_val.render(status_txt, True, status_col)
+    val_surf = _get_cached_text("val", _font_bar_val, status_txt, status_col)
     surf.blit(val_surf, val_surf.get_rect(center=(text_center_x, h // 2 + settings_manager.sc(10))))
 
     window.blit(surf, r.topleft)
@@ -235,7 +280,7 @@ def draw_restart_button(window):
     pygame.draw.rect(window, color, r, border_radius=br)
     pygame.draw.rect(window, (220, 255, 230), r, width=max(1, settings_manager.sc(2)), border_radius=br)
 
-    text = _font_button.render("Rejouer", True, (15, 25, 20))
+    text = _get_cached_text("btn", _font_button, "Rejouer", (15, 25, 20))
     text_rect = text.get_rect(center=r.center)
     window.blit(text, text_rect)
     return RESTART_GAMEOVER_RECT

@@ -1,8 +1,10 @@
 import math
+import os
 import random
 import time
 import pygame
 import boutons
+import fonctions_creation_boule
 import settings_manager
 from boules import Boules
 from GameState import (
@@ -13,11 +15,13 @@ from GameState import (
 )
 
 class PygameStuff:
-    pygame.init()
-    pygame.mixer.init()
-
     def __init__(self, game_state):
+        settings_manager.enable_windows_dpi_awareness()
+        pygame.init()
+        pygame.mixer.init()
+
         self.game_state = game_state
+        self.physic_space = None  # Lié automatiquement par Physic.__init__
         self.window_size = WINDOW_SIZE
 
         self.settings = settings_manager.load_settings()
@@ -26,12 +30,19 @@ class PygameStuff:
 
         self.display_surface = None
         self.window = None
+        self._scaled_present_surf = None
+        self._is_fullscreen_active = False
 
-        # 1. Créer la fenêtre avant de charger/convertir les images
+        self._particle_cache = {}
+        self._danger_bar_surf_cache = {}
+        self._cached_score_val = None
+        self._cached_score_surf = None
+        self._cached_best_val = None
+        self._cached_best_surf = None
+
         self.apply_display_settings(save=False, rebuild_assets=False)
         pygame.display.set_caption("Watermelon Game")
 
-        # 2. Charger les images sources brutes UNE SEULE FOIS en mémoire
         self._raw_bg = pygame.image.load("espace watermelon game (2).png").convert()
         self._raw_quit = pygame.image.load('exit-run.png').convert_alpha()
         self._raw_restart = pygame.image.load('restart.png').convert_alpha()
@@ -43,7 +54,6 @@ class PygameStuff:
         ).convert_alpha()
         self._raw_life_cycle = pygame.image.load('Design_sans_titre__3_-removebg-preview.png').convert_alpha()
 
-        # 3. Générer toutes les polices et images à la résolution native choisie
         self.rebuild_scaled_assets()
 
         self.chamber_stars = [
@@ -78,10 +88,27 @@ class PygameStuff:
         ]
         self.apply_audio_settings(save=False)
 
+    def _create_panel_surface(self, w, h, border_color=(90, 120, 200), bg_alpha=185):
+        rw = max(4, settings_manager.sc(w))
+        rh = max(4, settings_manager.sc(h))
+        br = max(4, settings_manager.sc(14))
+        bw = max(1, settings_manager.sc(2))
+        panel = pygame.Surface((rw, rh), pygame.SRCALPHA)
+        pygame.draw.rect(panel, (15, 20, 42, bg_alpha), panel.get_rect(), border_radius=br)
+        pygame.draw.rect(panel, border_color, panel.get_rect(), width=bw, border_radius=br)
+        return panel
+
     def rebuild_scaled_assets(self):
-        """Reconstruit toutes les polices, surfaces et icônes à la résolution native actuelle (ex: 1080p)."""
         rw, rh = settings_manager.get_render_size()
         sc = settings_manager.sc
+
+        boutons.clear_caches()
+        Boules.clear_scaled_caches()
+        fonctions_creation_boule.clear_caches()
+        self._particle_cache.clear()
+        self._danger_bar_surf_cache.clear()
+        self._cached_score_val = None
+        self._cached_best_val = None
 
         self.font_score = pygame.font.SysFont('nirmala ui', max(14, sc(32)), bold=True)
         self.font_sub = pygame.font.SysFont('nirmala ui', max(11, sc(18)), bold=True)
@@ -98,7 +125,29 @@ class PygameStuff:
         self.red_game_over.set_alpha(0)
         self.red_game_over.fill((225, 80, 110))
 
-        # Fond vitré spatial de la cuve en pixels natifs
+        self.score_panel_surf = self._create_panel_surface(240, 88)
+        self.next_boule_surf = self.font_next_boule.render("NEXT :", True, (20, 30, 55))
+        self.next_boule_rect = self.next_boule_surf.get_rect(center=settings_manager.sp(UFO_X, UFO_NEXT_TEXT_Y))
+
+        self.delete_msg_surf = self._create_panel_surface(290, 64, border_color=(180, 90, 255))
+        dm1 = self.font_delete_boule.render("Cliquez sur une planète à aspirer", True, (255, 255, 255))
+        dm2 = self.font_delete_boule.render("(Clic droit ou barre : Annuler)", True, (215, 185, 255))
+        self.delete_msg_surf.blit(dm1, dm1.get_rect(center=(sc(145), sc(20))))
+        self.delete_msg_surf.blit(dm2, dm2.get_rect(center=(sc(145), sc(43))))
+
+        self.settings_overlay_surf = pygame.Surface((rw, rh), pygame.SRCALPHA)
+        self.settings_overlay_surf.fill((6, 10, 24, 155))
+        self.pause_overlay_surf = pygame.Surface((rw, rh), pygame.SRCALPHA)
+        self.pause_overlay_surf.fill((8, 12, 28, 195))
+        self.gameover_overlay_surf = pygame.Surface((rw, rh), pygame.SRCALPHA)
+        self.gameover_overlay_surf.fill((8, 10, 24, 215))
+
+        pr = boutons.SETTINGS_PANEL_RECT
+        self.settings_panel_surf = self._create_panel_surface(pr.width, pr.height, border_color=(90, 175, 255), bg_alpha=242)
+        self.podium_panel_surf = self._create_panel_surface(620, 530, border_color=(255, 215, 90), bg_alpha=240)
+        self.gameover_panel_surf = self._create_panel_surface(620, 595, border_color=(255, 80, 60), bg_alpha=240)
+        self.pause_panel_surf = self._create_panel_surface(440, 190, border_color=(100, 180, 255), bg_alpha=240)
+
         gw, gh = sc(BOX_WIDTH), sc(BOX_HEIGHT)
         self.chamber_glass = pygame.Surface((gw, gh), pygame.SRCALPHA)
         self.chamber_glass.fill((10, 14, 36, 90))
@@ -109,7 +158,6 @@ class PygameStuff:
         for gy in range(step_y, gh, step_y):
             pygame.draw.line(self.chamber_glass, (70, 120, 210, 18), (0, gy), (gw, gy), 1)
 
-        # Images redimensionnées proprement depuis les sources originales
         self.background_image = pygame.transform.smoothscale(self._raw_bg, (rw, rh))
 
         icon_menu_sz = max(16, sc(32))
@@ -126,34 +174,51 @@ class PygameStuff:
         self.image_boules_life_cycle = pygame.transform.smoothscale(self._raw_life_cycle, (lc_w, lc_h))
         self.life_cycle_rect = self.image_boules_life_cycle.get_rect(center=settings_manager.sp(148, 435))
 
-        # Mettre à jour la référence de fenêtre de toutes les boules déjà présentes
         for ball in Boules.instances:
             ball.window = self.window
 
     def apply_display_settings(self, save=True, rebuild_assets=True):
-        """Applique la résolution de rendu native ET le mode Fenêtré / Plein Écran indépendamment."""
+        """Applique la résolution de rendu native (avec DPI natif) et le mode Fenêtré / Plein Écran."""
         self.ignore_focus_loss_until = time.time() + 0.6
+        self._scaled_present_surf = None
         rw, rh = tuple(self.settings["resolution"])
+        want_fullscreen = bool(self.settings["fullscreen"])
         settings_manager.set_render_size(rw, rh)
 
-        if self.settings["fullscreen"]:
-            try:
-                # Rendu natif à (rw, rh) en plein écran (ex: vrai 1920x1080)
-                self.display_surface = pygame.display.set_mode((rw, rh), pygame.SCALED | pygame.FULLSCREEN)
+        if want_fullscreen:
+            if not self._is_fullscreen_active or self.display_surface is None:
+                self.display_surface = pygame.display.set_mode((0, 0), pygame.FULLSCREEN)
+                self._is_fullscreen_active = True
+
+            mw, mh = self.display_surface.get_size()
+            scale = min(mw / float(WINDOW_WIDTH), mh / float(WINDOW_HEIGHT))
+            vw = int(round(WINDOW_WIDTH * scale))
+            vh = int(round(WINDOW_HEIGHT * scale))
+            ox = (mw - vw) // 2
+            oy = (mh - vh) // 2
+            settings_manager.set_viewport(ox, oy, vw, vh)
+
+            if (rw, rh) == (mw, mh) and ox == 0 and oy == 0:
+                self.window = self.display_surface
+            else:
+                self.window = pygame.Surface((rw, rh)).convert()
+        else:
+            os.environ["SDL_VIDEO_CENTERED"] = "1"
+            self.display_surface = pygame.display.set_mode((rw, rh), 0)
+            self._is_fullscreen_active = False
+
+            aw, ah = self.display_surface.get_size()
+            if (aw, ah) == (rw, rh):
                 self.window = self.display_surface
                 settings_manager.set_viewport(0, 0, rw, rh)
-            except pygame.error:
-                self.display_surface = pygame.display.set_mode((0, 0), pygame.FULLSCREEN)
-                self.window = pygame.Surface((rw, rh))
-                mw, mh = self.display_surface.get_size()
-                scale = min(mw / rw, mh / rh)
-                vw, vh = int(rw * scale), int(rh * scale)
-                ox, oy = (mw - vw) // 2, (mh - vh) // 2
+            else:
+                scale = min(aw / float(WINDOW_WIDTH), ah / float(WINDOW_HEIGHT))
+                vw = int(round(WINDOW_WIDTH * scale))
+                vh = int(round(WINDOW_HEIGHT * scale))
+                ox = (aw - vw) // 2
+                oy = (ah - vh) // 2
+                self.window = pygame.Surface((rw, rh)).convert()
                 settings_manager.set_viewport(ox, oy, vw, vh)
-        else:
-            self.display_surface = pygame.display.set_mode((rw, rh))
-            self.window = self.display_surface
-            settings_manager.set_viewport(0, 0, rw, rh)
 
         if rebuild_assets:
             self.rebuild_scaled_assets()
@@ -177,7 +242,6 @@ class PygameStuff:
             settings_manager.save_settings(self.settings)
 
     def present(self):
-        """Affiche la frame rendue à l'écran."""
         if self.window is not self.display_surface:
             ox, oy, vw, vh = settings_manager.get_viewport()
             if ox > 0 or oy > 0:
@@ -185,8 +249,13 @@ class PygameStuff:
             if (vw, vh) == self.window.get_size():
                 self.display_surface.blit(self.window, (ox, oy))
             else:
-                scaled = pygame.transform.smoothscale(self.window, (vw, vh))
-                self.display_surface.blit(scaled, (ox, oy))
+                if (
+                    self._scaled_present_surf is None
+                    or self._scaled_present_surf.get_size() != (vw, vh)
+                ):
+                    self._scaled_present_surf = pygame.Surface((vw, vh)).convert()
+                pygame.transform.smoothscale(self.window, (vw, vh), self._scaled_present_surf)
+                self.display_surface.blit(self._scaled_present_surf, (ox, oy))
 
         pygame.display.flip()
 
@@ -207,7 +276,6 @@ class PygameStuff:
         self.apply_audio_settings(save=False)
 
     def handle_settings_event(self, event):
-        """Gère les interactions dans le menu Paramètres (résolution et plein écran indépendants)."""
         if event.type == pygame.MOUSEBUTTONDOWN and event.button == 1:
             mouse_pos = settings_manager.get_mouse_pos()
 
@@ -220,7 +288,6 @@ class PygameStuff:
                 boutons.settings_visible = False
                 return
 
-            # Mode d'affichage : change uniquement fullscreen, conserve la résolution
             if boutons.BTN_WINDOWED_RECT.collidepoint(mouse_pos):
                 if self.settings["fullscreen"]:
                     self.settings["fullscreen"] = False
@@ -233,13 +300,36 @@ class PygameStuff:
                     self.apply_display_settings(save=True)
                 return
 
-            # Résolution de rendu : change uniquement la résolution, conserve le mode fenêtré ou plein écran
             for res, rect in boutons.RES_BUTTON_RECTS.items():
                 if rect.collidepoint(mouse_pos):
                     if tuple(self.settings["resolution"]) != res:
                         self.settings["resolution"] = [res[0], res[1]]
                         self.apply_display_settings(save=True)
                     return
+
+            for fps_val, rect in boutons.FPS_BUTTON_RECTS.items():
+                if rect.collidepoint(mouse_pos):
+                    if self.settings["fps"] != fps_val:
+                        self.settings["fps"] = fps_val
+                        settings_manager.save_settings(self.settings)
+                    return
+
+            # Option Bêta : Mise en veille physique Pymunk
+            if boutons.BTN_SLEEP_OFF_RECT.collidepoint(mouse_pos):
+                if self.settings["physics_sleep"]:
+                    self.settings["physics_sleep"] = False
+                    if self.physic_space is not None:
+                        self.physic_space.apply_sleep_setting(False)
+                    settings_manager.save_settings(self.settings)
+                return
+
+            if boutons.BTN_SLEEP_ON_RECT.collidepoint(mouse_pos):
+                if not self.settings["physics_sleep"]:
+                    self.settings["physics_sleep"] = True
+                    if self.physic_space is not None:
+                        self.physic_space.apply_sleep_setting(True)
+                    settings_manager.save_settings(self.settings)
+                return
 
             if boutons.MUSIC_SLIDER_RECT.inflate(18, 24).collidepoint(mouse_pos):
                 self.dragging_slider = "music"
@@ -263,7 +353,7 @@ class PygameStuff:
                 if was_sfx and self.settings["sfx_volume"] > 0:
                     self.new_boule1.play()
 
-    def _draw_settings_option_btn(self, rect, label, selected=False):
+    def _draw_settings_option_btn(self, rect, label, selected=False, beta_active=False):
         mouse_pos = settings_manager.get_mouse_pos()
         hovered = rect.collidepoint(mouse_pos)
         r = settings_manager.sr(rect)
@@ -271,8 +361,12 @@ class PygameStuff:
 
         surf = pygame.Surface((r.width, r.height), pygame.SRCALPHA)
         if selected:
-            bg = (15, 130, 235, 230)
-            border = (140, 230, 255)
+            if beta_active:
+                bg = (145, 75, 225, 230)
+                border = (215, 165, 255)
+            else:
+                bg = (15, 130, 235, 230)
+                border = (140, 230, 255)
             txt_col = (255, 255, 255)
             bw = max(1, settings_manager.sc(2))
         elif hovered:
@@ -318,45 +412,54 @@ class PygameStuff:
         self.window.blit(pct_surf, pct_surf.get_rect(midright=(settings_manager.sc(905), knob_y)))
 
     def draw_settings_menu(self):
-        overlay = pygame.Surface(self.window.get_size(), pygame.SRCALPHA)
-        overlay.fill((6, 10, 24, 155))
-        self.window.blit(overlay, (0, 0))
-
+        self.window.blit(self.settings_overlay_surf, (0, 0))
         pr = boutons.SETTINGS_PANEL_RECT
-        self._draw_panel(pr.x, pr.y, pr.width, pr.height, border_color=(90, 175, 255), bg_alpha=242)
+        self.window.blit(self.settings_panel_surf, settings_manager.sp(pr.x, pr.y))
 
         title = self.font_score_menu.render("PARAMÈTRES", True, (130, 210, 255))
-        self.window.blit(title, title.get_rect(center=settings_manager.sp(BOX_CENTER_X, 128)))
+        self.window.blit(title, title.get_rect(center=settings_manager.sp(BOX_CENTER_X, 74)))
 
         # 1. Mode d'affichage
         lbl_mode = self.font_sub.render("Mode d'affichage", True, (200, 220, 255))
-        self.window.blit(lbl_mode, settings_manager.sp(375, 166))
-
+        self.window.blit(lbl_mode, settings_manager.sp(375, 102))
         is_fs = self.settings["fullscreen"]
         self._draw_settings_option_btn(boutons.BTN_WINDOWED_RECT, "Fenêtré", selected=not is_fs)
         self._draw_settings_option_btn(boutons.BTN_FULLSCREEN_RECT, "Plein Écran (F11)", selected=is_fs)
 
-        # 2. Résolution de rendu (indépendante du plein écran)
+        # 2. Résolution de rendu
         lbl_res = self.font_sub.render("Résolution de rendu (16:9)", True, (200, 220, 255))
-        self.window.blit(lbl_res, settings_manager.sp(375, 258))
-
+        self.window.blit(lbl_res, settings_manager.sp(375, 178))
         cur_res = tuple(self.settings["resolution"])
         for res, rect in boutons.RES_BUTTON_RECTS.items():
             self._draw_settings_option_btn(rect, f"{res[0]}×{res[1]}", selected=(cur_res == res))
 
-        # 3. Volume Musique
+        # 3. Fréquence d'images (FPS)
+        lbl_fps = self.font_sub.render("Fréquence d'images (FPS)", True, (200, 220, 255))
+        self.window.blit(lbl_fps, settings_manager.sp(375, 254))
+        cur_fps = self.settings["fps"]
+        for fps_val, rect in boutons.FPS_BUTTON_RECTS.items():
+            self._draw_settings_option_btn(rect, f"{fps_val} FPS", selected=(cur_fps == fps_val))
+
+        # 4. Mise en veille physique Pymunk (Option Bêta, désactivée par défaut)
+        lbl_sleep = self.font_sub.render("Mise en veille physique (Bêta)", True, (200, 220, 255))
+        self.window.blit(lbl_sleep, settings_manager.sp(375, 330))
+        sleep_on = self.settings["physics_sleep"]
+        self._draw_settings_option_btn(boutons.BTN_SLEEP_OFF_RECT, "Désactivé", selected=not sleep_on)
+        self._draw_settings_option_btn(boutons.BTN_SLEEP_ON_RECT, "Activé (Bêta)", selected=sleep_on, beta_active=True)
+
+        # 5. Volume Musique
         lbl_mus = self.font_sub.render("Volume Musique", True, (200, 220, 255))
-        self.window.blit(lbl_mus, settings_manager.sp(375, 355))
+        self.window.blit(lbl_mus, settings_manager.sp(375, 408))
         self._draw_volume_slider(boutons.MUSIC_SLIDER_RECT, self.settings["music_volume"], (0, 160, 255))
 
-        # 4. Volume Effets sonores
+        # 6. Volume Effets sonores
         lbl_sfx = self.font_sub.render("Volume Effets sonores", True, (200, 220, 255))
-        self.window.blit(lbl_sfx, settings_manager.sp(375, 435))
+        self.window.blit(lbl_sfx, settings_manager.sp(375, 472))
         self._draw_volume_slider(boutons.SFX_SLIDER_RECT, self.settings["sfx_volume"], (155, 75, 255))
 
         # Raccourcis
         hint = self.font_small.render("Raccourcis : F11 (Plein Écran)   •   P / Échap (Pause)", True, (150, 175, 220))
-        self.window.blit(hint, hint.get_rect(center=settings_manager.sp(BOX_CENTER_X, 526)))
+        self.window.blit(hint, hint.get_rect(center=settings_manager.sp(BOX_CENTER_X, 554)))
 
         # Bouton Fermer
         mouse_pos = settings_manager.get_mouse_pos()
@@ -369,28 +472,20 @@ class PygameStuff:
         close_txt = self.font_sub.render("Fermer", True, (255, 255, 255))
         self.window.blit(close_txt, close_txt.get_rect(center=cr.center))
 
-    def _draw_panel(self, x, y, w, h, border_color=(90, 120, 200), bg_alpha=185):
-        r = settings_manager.sr(pygame.Rect(x, y, w, h))
-        br = max(4, settings_manager.sc(14))
-        bw = max(1, settings_manager.sc(2))
-        panel = pygame.Surface((r.width, r.height), pygame.SRCALPHA)
-        pygame.draw.rect(panel, (15, 20, 42, bg_alpha), panel.get_rect(), border_radius=br)
-        pygame.draw.rect(panel, border_color, panel.get_rect(), width=bw, border_radius=br)
-        self.window.blit(panel, r.topleft)
-
-    def draw_chamber_backdrop(self, update=True):
+    def draw_chamber_backdrop(self, update=True, dt=1 / 60.0):
         self.window.blit(self.chamber_glass, settings_manager.sp(BOX_LEFT, BOX_TOP_SCREEN))
 
+        dt60 = dt * 60.0
         antigrav = self.game_state.can_draw_the_gravity_line
         for star in self.chamber_stars:
             if update:
                 if antigrav:
-                    star[1] -= star[2] * 3.2
+                    star[1] -= star[2] * 3.2 * dt60
                     if star[1] < BOX_TOP_SCREEN + 5:
                         star[1] = BOX_BOTTOM_SCREEN - 5
                         star[0] = random.uniform(BOX_LEFT + 8, BOX_RIGHT - 8)
                 else:
-                    star[1] += star[2] * 0.6
+                    star[1] += star[2] * 0.6 * dt60
                     if star[1] > BOX_BOTTOM_SCREEN - 5:
                         star[1] = BOX_TOP_SCREEN + 5
                         star[0] = random.uniform(BOX_LEFT + 8, BOX_RIGHT - 8)
@@ -428,23 +523,29 @@ class PygameStuff:
         pygame.draw.circle(self.window, (240, 250, 255), (sx, sy), r_in)
 
     def draw_danger_zone_and_balls(self, danger_balls_info):
-        """Affiche la barre circulaire continue (sans crans ni chrono) en sens antihoraire."""
+        """Affiche la barre circulaire continue (sans crans ni chrono) en réutilisant un cache de surface."""
         bar_color = (*Boules.DANGER_SPACE_RED, 220)
         line_w = max(2, settings_manager.sc(5))
         cap_r = max(1, line_w // 2)
 
         for ball, elapsed in danger_balls_info:
-            bx, by = settings_manager.sp(*ball.get_screen_pos())
+            fx, fy = ball.get_screen_pos_float()
+            bx, by = settings_manager.sp(fx, fy)
             r = settings_manager.sc(ball.radius)
             ratio = min(1.0, max(0.0, elapsed / 3.0))
 
             ring_r = r + settings_manager.sc(7)
             pad = settings_manager.sc(8)
             surf_size = (ring_r + pad) * 2
-            bar_surf = pygame.Surface((surf_size, surf_size), pygame.SRCALPHA)
-            cx, cy = surf_size // 2, surf_size // 2
 
-            steps = max(2, int(90 * ratio))
+            bar_surf = self._danger_bar_surf_cache.get(surf_size)
+            if bar_surf is None:
+                bar_surf = pygame.Surface((surf_size, surf_size), pygame.SRCALPHA)
+                self._danger_bar_surf_cache[surf_size] = bar_surf
+            bar_surf.fill((0, 0, 0, 0))
+
+            cx, cy = surf_size // 2, surf_size // 2
+            steps = max(2, int(48 * ratio))
             points = []
             for i in range(steps + 1):
                 t_step = (i / steps) * ratio
@@ -496,21 +597,25 @@ class PygameStuff:
 
         self.window.blit(self.image_boules_life_cycle, self.life_cycle_rect.topleft)
 
-        self._draw_panel(24, 82, 240, 88)
-        score_surf = self.font_score.render(f"Score : {self.game_state.score}", True, (255, 255, 255))
-        self.window.blit(score_surf, settings_manager.sp(39, 90))
+        self.window.blit(self.score_panel_surf, settings_manager.sp(24, 82))
+
+        if self._cached_score_val != self.game_state.score:
+            self._cached_score_val = self.game_state.score
+            self._cached_score_surf = self.font_score.render(f"Score : {self.game_state.score}", True, (255, 255, 255))
+        self.window.blit(self._cached_score_surf, settings_manager.sp(39, 90))
 
         best_score = max([self.game_state.score] + self.game_state.highscores) if self.game_state.highscores else self.game_state.score
-        best_surf = self.font_sub.render(f"Record : {best_score}", True, (255, 215, 80))
-        self.window.blit(best_surf, settings_manager.sp(41, 136))
+        if self._cached_best_val != best_score:
+            self._cached_best_val = best_score
+            self._cached_best_surf = self.font_sub.render(f"Record : {best_score}", True, (255, 215, 80))
+        self.window.blit(self._cached_best_surf, settings_manager.sp(41, 136))
 
-        next_boule = self.font_next_boule.render("NEXT :", True, (20, 30, 55))
-        rect_next_boule = next_boule.get_rect(center=settings_manager.sp(UFO_X, UFO_NEXT_TEXT_Y))
-        self.window.blit(next_boule, rect_next_boule)
+        self.window.blit(self.next_boule_surf, self.next_boule_rect)
 
-    def draw_power_bars(self):
+    def draw_power_bars(self, dt=1 / 60.0):
+        lerp_alpha = 1.0 - (0.8 ** (dt * 60.0))
         diff = self.game_state.money_power - self.game_state.display_money_power
-        self.game_state.display_money_power += diff * 0.2
+        self.game_state.display_money_power += diff * lerp_alpha
 
         boutons.draw_integrated_power_bar(
             self.window,
@@ -544,13 +649,24 @@ class PygameStuff:
             armed=is_armed
         )
 
+    def _get_particle_surface(self, rad, color):
+        key = (rad, color)
+        surf = self._particle_cache.get(key)
+        if surf is None:
+            if len(self._particle_cache) > 256:
+                self._particle_cache.clear()
+            surf = pygame.Surface((rad * 2 + 2, rad * 2 + 2), pygame.SRCALPHA)
+            pygame.draw.circle(surf, (*color, 255), (rad + 1, rad + 1), rad)
+            self._particle_cache[key] = surf
+        return surf
+
     def trigger_merge_vfx(self, x, y, radius, color, points_gained):
         self.shockwaves.append({
             "x": x, "y": y,
             "r": max(8, radius // 2),
             "max_r": radius + 45,
             "color": color,
-            "alpha": 230
+            "alpha": 230.0
         })
 
         count = min(35, 12 + radius // 4)
@@ -567,10 +683,11 @@ class PygameStuff:
                 "decay": random.uniform(0.025, 0.045)
             })
 
+        txt_str = f"+{points_gained}"
         self.floating_texts.append({
             "x": float(x), "y": float(y - radius // 2),
-            "text": f"+{points_gained}",
-            "color": (255, 245, 150),
+            "txt_surf": self.font_popup.render(txt_str, True, (255, 245, 150)),
+            "shadow_surf": self.font_popup.render(txt_str, True, (10, 12, 28)),
             "life": 1.0
         })
 
@@ -580,7 +697,7 @@ class PygameStuff:
             "r": radius + 35,
             "max_r": 4,
             "color": color,
-            "alpha": 250,
+            "alpha": 250.0,
             "implode": True
         })
         for _ in range(28):
@@ -598,16 +715,19 @@ class PygameStuff:
                 "decay": 0.04
             })
 
-    def update_and_draw_vfx(self, update=True):
+    def update_and_draw_vfx(self, update=True, dt=1 / 60.0):
         sc = settings_manager.sc
+        dt60 = dt * 60.0
+        drag = 0.95 ** dt60
+
         for sw in list(self.shockwaves):
             if update:
                 if sw.get("implode"):
-                    sw["r"] += (sw["max_r"] - sw["r"]) * 0.22
-                    sw["alpha"] -= 14
+                    sw["r"] += (sw["max_r"] - sw["r"]) * (1.0 - (0.78 ** dt60))
+                    sw["alpha"] -= 14.0 * dt60
                 else:
-                    sw["r"] += (sw["max_r"] - sw["r"]) * 0.18
-                    sw["alpha"] -= 12
+                    sw["r"] += (sw["max_r"] - sw["r"]) * (1.0 - (0.82 ** dt60))
+                    sw["alpha"] -= 12.0 * dt60
 
             if sw["alpha"] <= 10:
                 self.shockwaves.remove(sw)
@@ -624,54 +744,47 @@ class PygameStuff:
 
         for p in list(self.particles):
             if update:
-                p["x"] += p["vx"]
-                p["y"] += p["vy"]
-                p["vx"] *= 0.95
-                p["vy"] = p["vy"] * 0.95 + 0.08
-                p["life"] -= p["decay"]
+                p["x"] += p["vx"] * dt60
+                p["y"] += p["vy"] * dt60
+                p["vx"] *= drag
+                p["vy"] = p["vy"] * drag + 0.08 * dt60
+                p["life"] -= p["decay"] * dt60
             if p["life"] <= 0:
                 self.particles.remove(p)
                 continue
 
             rad = max(1, sc(p["r"] * p["life"]))
             alpha = max(0, min(255, int(255 * p["life"])))
-            p_surf = pygame.Surface((rad * 2 + 4, rad * 2 + 4), pygame.SRCALPHA)
-            pygame.draw.circle(p_surf, (*p["color"], alpha), (rad + 2, rad + 2), rad)
+            p_surf = self._get_particle_surface(rad, p["color"])
+            p_surf.set_alpha(alpha)
             px, py = settings_manager.sp(p["x"], p["y"])
-            self.window.blit(p_surf, (px - rad, py - rad))
+            self.window.blit(p_surf, (px - rad - 1, py - rad - 1))
 
+        sh = max(1, sc(2))
         for ft in list(self.floating_texts):
             if update:
-                ft["y"] -= 1.3
-                ft["life"] -= 0.025
+                ft["y"] -= 1.3 * dt60
+                ft["life"] -= 0.025 * dt60
             if ft["life"] <= 0:
                 self.floating_texts.remove(ft)
                 continue
 
-            txt_surf = self.font_popup.render(ft["text"], True, ft["color"])
-            shadow_surf = self.font_popup.render(ft["text"], True, (10, 12, 28))
             alpha = max(0, min(255, int(255 * min(1.0, ft["life"] * 1.4))))
+            txt_surf = ft["txt_surf"]
+            shadow_surf = ft["shadow_surf"]
             txt_surf.set_alpha(alpha)
             shadow_surf.set_alpha(alpha)
 
             pos = txt_surf.get_rect(center=settings_manager.sp(ft["x"], ft["y"]))
-            sh = max(1, sc(2))
             self.window.blit(shadow_surf, (pos.x + sh, pos.y + sh))
             self.window.blit(txt_surf, pos)
 
     def delete_boule_message(self):
-        self._draw_panel(966, 325, 290, 64, border_color=(180, 90, 255))
-        msg1 = self.font_delete_boule.render("Cliquez sur une planète à aspirer", True, (255, 255, 255))
-        msg2 = self.font_delete_boule.render("(Clic droit ou barre : Annuler)", True, (215, 185, 255))
-        self.window.blit(msg1, msg1.get_rect(center=settings_manager.sp(1111, 345)))
-        self.window.blit(msg2, msg2.get_rect(center=settings_manager.sp(1111, 368)))
+        self.window.blit(self.delete_msg_surf, settings_manager.sp(966, 325))
 
     def draw_pause_overlay(self):
-        overlay = pygame.Surface(self.window.get_size(), pygame.SRCALPHA)
-        overlay.fill((8, 12, 28, 195))
-        self.window.blit(overlay, (0, 0))
-
-        self._draw_panel(BOX_CENTER_X - 220, 265, 440, 190, border_color=(100, 180, 255), bg_alpha=240)
+        self.window.blit(self.pause_overlay_surf, (0, 0))
+        self.window.blit(self.pause_panel_surf, settings_manager.sp(BOX_CENTER_X - 220, 265))
         title = self.font_score_menu.render("JEU EN PAUSE", True, (255, 255, 255))
         sub = self.font_sub.render("Cliquez sur la fenêtre ou appuyez sur P pour reprendre", True, (180, 215, 255))
         self.window.blit(title, title.get_rect(center=settings_manager.sp(BOX_CENTER_X, 330)))
@@ -742,10 +855,9 @@ class PygameStuff:
             self.window.blit(val_lbl, val_lbl.get_rect(midright=(row_rect.right - sc(22), row_rect.centery)))
 
     def highscores_visibles(self):
-        self._draw_panel(BOX_CENTER_X - 310, 90, 620, 530, border_color=(255, 215, 90), bg_alpha=240)
+        self.window.blit(self.podium_panel_surf, settings_manager.sp(BOX_CENTER_X - 310, 90))
         title = self.font_score_menu.render("MEILLEURS SCORES", True, (255, 215, 90))
         self.window.blit(title, title.get_rect(center=settings_manager.sp(BOX_CENTER_X, 145)))
-
         self._draw_podium_and_list(center_x=BOX_CENTER_X, podium_bottom_y=430, step_scale=1.0)
 
     def game_over_screen(self):
@@ -755,11 +867,8 @@ class PygameStuff:
             self.game_over_sound.play()
             self.game_state.game_over_sound_played = True
 
-        overlay = pygame.Surface(self.window.get_size(), pygame.SRCALPHA)
-        overlay.fill((8, 10, 24, 215))
-        self.window.blit(overlay, (0, 0))
-
-        self._draw_panel(BOX_CENTER_X - 310, 60, 620, 595, border_color=(255, 80, 60), bg_alpha=240)
+        self.window.blit(self.gameover_overlay_surf, (0, 0))
+        self.window.blit(self.gameover_panel_surf, settings_manager.sp(BOX_CENTER_X - 310, 60))
 
         msg = self.font_end.render("GAME OVER", True, (255, 70, 50))
         self.window.blit(msg, msg.get_rect(center=settings_manager.sp(BOX_CENTER_X, 118)))

@@ -1,5 +1,7 @@
+import ctypes
 import json
 import os
+import sys
 import pygame
 from GameState import WINDOW_WIDTH, WINDOW_HEIGHT
 
@@ -12,20 +14,37 @@ AVAILABLE_RESOLUTIONS = [
     (1920, 1080),
 ]
 
+AVAILABLE_FPS = [30, 60, 120]
+
 DEFAULT_SETTINGS = {
     "fullscreen": False,
     "resolution": [1280, 720],
+    "fps": 60,
+    "physics_sleep": False,
     "music_volume": 0.6,
     "sfx_volume": 0.7,
 }
 
-# Taille réelle de rendu (ex: 1920x1080) et facteur d'échelle par rapport à la base 1280x720
+_dpi_awareness_set = False
 _render_w = WINDOW_WIDTH
 _render_h = WINDOW_HEIGHT
 _render_scale = 1.0
-
-# Zone d'affichage réelle (offset_x, offset_y, largeur_affichée, hauteur_affichée)
 _viewport = (0, 0, WINDOW_WIDTH, WINDOW_HEIGHT)
+
+
+def enable_windows_dpi_awareness():
+    """Indique à Windows d'utiliser les vrais pixels physiques (supprime le flou 125%/150% en 1080p)."""
+    global _dpi_awareness_set
+    if _dpi_awareness_set or sys.platform != "win32":
+        return
+    _dpi_awareness_set = True
+    try:
+        ctypes.windll.shcore.SetProcessDpiAwareness(2)
+    except Exception:
+        try:
+            ctypes.windll.user32.SetProcessDPIAware()
+        except Exception:
+            pass
 
 
 def set_render_size(width, height):
@@ -85,6 +104,8 @@ def load_settings():
     settings = {
         "fullscreen": DEFAULT_SETTINGS["fullscreen"],
         "resolution": list(DEFAULT_SETTINGS["resolution"]),
+        "fps": DEFAULT_SETTINGS["fps"],
+        "physics_sleep": DEFAULT_SETTINGS["physics_sleep"],
         "music_volume": DEFAULT_SETTINGS["music_volume"],
         "sfx_volume": DEFAULT_SETTINGS["sfx_volume"],
     }
@@ -101,6 +122,12 @@ def load_settings():
         res = data.get("resolution")
         if isinstance(res, list) and len(res) == 2 and tuple(res) in AVAILABLE_RESOLUTIONS:
             settings["resolution"] = [int(res[0]), int(res[1])]
+
+        if data.get("fps") in AVAILABLE_FPS:
+            settings["fps"] = int(data["fps"])
+
+        if isinstance(data.get("physics_sleep"), bool):
+            settings["physics_sleep"] = data["physics_sleep"]
 
         if isinstance(data.get("music_volume"), (int, float)):
             settings["music_volume"] = max(0.0, min(1.0, float(data["music_volume"])))

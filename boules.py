@@ -9,6 +9,7 @@ class Boules:
     instances = []
     _raw_sprite_cache = {}
     _sprite_cache = {}
+    _danger_circle_cache = {}
 
     DANGER_SPACE_RED = (225, 80, 110)
 
@@ -41,6 +42,23 @@ class Boules:
             )
         return cls._sprite_cache[key]
 
+    @classmethod
+    def get_danger_circle(cls, radius_px):
+        r_px = max(2, int(radius_px))
+        if r_px not in cls._danger_circle_cache:
+            surf = pygame.Surface((r_px * 2, r_px * 2), pygame.SRCALPHA)
+            pygame.draw.circle(surf, (*cls.DANGER_SPACE_RED, 255), (r_px, r_px), r_px)
+            cls._danger_circle_cache[r_px] = surf
+        return cls._danger_circle_cache[r_px]
+
+    @classmethod
+    def clear_scaled_caches(cls):
+        cls._danger_circle_cache.clear()
+        for ball in cls.instances:
+            ball._cached_rot_img = None
+            ball._cached_rot_angle = None
+            ball._cached_rot_size = None
+
     def __init__(self, window, center, radius, weight, type_, sprite, space, speed_coefficient, is_merge=False):
         self.window = window
         self.radius = radius
@@ -56,13 +74,17 @@ class Boules:
         self.center_masque = pymunk.Body(self.weight, moment)
         Boules.instances.append(self)
 
-        self.alpha_all = 0
+        self.alpha_all = 0.0
         self.speed_coefficient = speed_coefficient
         self.ball_shape = None
         self.merged = False
         self.spawn_time = time.time()
         self.is_merge = is_merge
         self.in_danger = False
+
+        self._cached_rot_angle = None
+        self._cached_rot_size = None
+        self._cached_rot_img = None
 
         if isinstance(self.sprite, str):
             self.image = self.get_cached_sprite(self.sprite, self.radius)
@@ -72,23 +94,34 @@ class Boules:
     def gravity(self):
         self.center_masque.position = self.center
         ball_shape = pymunk.Circle(self.center_masque, self.radius)
-        ball_shape.friction = 0.22
-        ball_shape.elasticity = 0.12
+        ball_shape.friction = 0.25
+        ball_shape.elasticity = 0.06
         ball_shape.ball = self
         ball_shape.collision_type = self.type
         self.space.add(self.center_masque, ball_shape)
         self.ball_shape = ball_shape
 
+    def get_screen_pos_float(self):
+        """Retourne la position flottante exacte en coordonnées logiques 1280x720."""
+        px, py = self.center_masque.position.x, self.center_masque.position.y
+        if not (math.isfinite(px) and math.isfinite(py)):
+            return (WINDOW_WIDTH / 2.0, WINDOW_HEIGHT / 2.0)
+        return (px, self.window_size[1] - py)
+
     def get_screen_pos(self):
-        """Retourne la position en coordonnées logiques 1280x720."""
-        return int(self.center_masque.position.x), self.window_size[1] - int(self.center_masque.position.y)
+        """Retourne la position arrondie en coordonnées logiques 1280x720."""
+        fx, fy = self.get_screen_pos_float()
+        return (int(round(fx)), int(round(fy)))
 
     def is_clicked(self, mouse_pos):
-        bx, by = self.get_screen_pos()
-        return math.hypot(mouse_pos[0] - bx, mouse_pos[1] - by) <= self.radius + 3
+        fx, fy = self.get_screen_pos_float()
+        dx = mouse_pos[0] - fx
+        dy = mouse_pos[1] - fy
+        r = self.radius + 3
+        return dx * dx + dy * dy <= r * r
 
-    def _get_pop_scale(self):
-        age = time.time() - self.spawn_time
+    def _get_pop_scale(self, now):
+        age = now - self.spawn_time
         if self.is_merge:
             duration = 0.24
             if age < duration:
@@ -101,46 +134,57 @@ class Boules:
                 return 0.75 + 0.25 * math.sin(p * math.pi * 0.5)
         return 1.0
 
-    def draw(self, target_window=None, freeze_rotation=False):
+    def draw(self, target_window=None, freeze_rotation=False, dt=1 / 60.0):
         win = target_window if target_window is not None else self.window
-        if not freeze_rotation:
-            velocity = self.center_masque.velocity.x * self.speed_coefficient
-            angular_velocity = velocity / self.radius
-            alpha = angular_velocity * (1 / 60)
-            self.alpha_all = self.alpha_all + alpha
+        if not freeze_rotation and not self.center_masque.is_sleeping:
+            vx = self.center_masque.velocity.x
+            # Zone morte de rotation pour éviter les micro-sauts sur une boule quasi-immobile
+            if abs(vx) > 2.5:
+                angular_velocity = (vx * self.speed_coefficient) / self.radius
+                self.alpha_all += angular_velocity * dt
 
-        ball_pos = self.get_screen_pos()
-        draw_pos = settings_manager.sp(*ball_pos)
+        fx, fy = self.get_screen_pos_float()
+        draw_pos = settings_manager.sp(fx, fy)
 
         clickable_rect = pygame.Rect(
-            ball_pos[0] - self.radius,
-            ball_pos[1] - self.radius,
+            int(fx) - self.radius,
+            int(fy) - self.radius,
             2 * self.radius,
             2 * self.radius
         )
 
         if isinstance(self.sprite, str):
+            now = time.time()
             img = self.get_cached_sprite(self.sprite, self.radius)
-            scale = self._get_pop_scale()
+            scale = self._get_pop_scale(now)
+            angle_deg = int(round(-self.alpha_all)) % 360
+
             if abs(scale - 1.0) > 0.015:
                 scaled_size = max(4, int(img.get_width() * scale))
                 base_img = pygame.transform.smoothscale(img, (scaled_size, scaled_size))
+                rotated_image = pygame.transform.rotate(base_img, angle_deg)
             else:
-                base_img = img
+                img_w = img.get_width()
+                if (
+                    self._cached_rot_img is None
+                    or self._cached_rot_angle != angle_deg
+                    or self._cached_rot_size != img_w
+                ):
+                    self._cached_rot_img = img if angle_deg == 0 else pygame.transform.rotate(img, angle_deg)
+                    self._cached_rot_angle = angle_deg
+                    self._cached_rot_size = img_w
+                rotated_image = self._cached_rot_img
 
-            rotated_image = pygame.transform.rotate(base_img, -self.alpha_all)
             rect = rotated_image.get_rect(center=draw_pos)
             win.blit(rotated_image, rect.topleft)
 
             if self.in_danger:
-                pulse = 0.5 + 0.5 * math.sin(time.time() * 10.0)
+                pulse = 0.5 + 0.5 * math.sin(now * 10.0)
                 overlay_alpha = int(25 + 90 * pulse)
-                mask = pygame.mask.from_surface(rotated_image)
-                tint_surf = mask.to_surface(
-                    setcolor=(*self.DANGER_SPACE_RED, overlay_alpha),
-                    unsetcolor=(0, 0, 0, 0)
-                )
-                win.blit(tint_surf, rect.topleft)
+                r_px = max(2, settings_manager.sc(self.radius * scale))
+                tint_circle = self.get_danger_circle(r_px)
+                tint_circle.set_alpha(overlay_alpha)
+                win.blit(tint_circle, tint_circle.get_rect(center=draw_pos))
         else:
             pygame.draw.circle(win, self.sprite, draw_pos, settings_manager.sc(self.radius))
 
