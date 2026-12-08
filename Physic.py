@@ -3,6 +3,7 @@ import time
 import pygame
 import pymunk
 import boules
+import settings_manager
 from GameState import (
     WINDOW_HEIGHT, BOX_LEFT, BOX_RIGHT, BOX_TOP_PYMUNK, BOX_BOTTOM_PYMUNK
 )
@@ -114,7 +115,7 @@ class Physic:
 
     def delte_ball_function(self, events=None):
         self.pygame_handler.delete_boule_message()
-        mouse_pos = pygame.mouse.get_pos()
+        mouse_pos = settings_manager.get_mouse_pos()
 
         hovered_ball = None
         for ball in reversed(boules.Boules.instances):
@@ -125,6 +126,7 @@ class Physic:
         planet_color = (185, 75, 255)
         if hovered_ball is not None:
             bx, by = hovered_ball.get_screen_pos()
+            draw_pos = settings_manager.sp(bx, by)
             cfg = boules.Boules.BALL_CONFIG.get(hovered_ball.type)
             if cfg is not None:
                 planet_color = cfg[4]
@@ -134,9 +136,16 @@ class Physic:
                 min(255, planet_color[1] + 65),
                 min(255, planet_color[2] + 65)
             )
-            pulse_r = hovered_ball.radius + 6 + int(3 * math.sin(time.time() * 10.0))
-            pygame.draw.circle(self.pygame_handler.window, planet_color, (bx, by), pulse_r, 3)
-            pygame.draw.circle(self.pygame_handler.window, inner_color, (bx, by), hovered_ball.radius + 2, 1)
+            pulse_r = settings_manager.sc(hovered_ball.radius + 6 + int(3 * math.sin(time.time() * 10.0)))
+            inner_r = settings_manager.sc(hovered_ball.radius + 2)
+            pygame.draw.circle(
+                self.pygame_handler.window, planet_color, draw_pos,
+                pulse_r, max(2, settings_manager.sc(3))
+            )
+            pygame.draw.circle(
+                self.pygame_handler.window, inner_color, draw_pos,
+                inner_r, max(1, settings_manager.sc(1))
+            )
 
         if events is None:
             return

@@ -9,6 +9,7 @@ import fonctions_creation_boule
 import RestartFunction
 import GameState
 import PygameStuff
+import settings_manager
 from GameState import BOX_LEFT, BOX_RIGHT, BOX_TOP_PYMUNK
 
 games_state = GameState.GameState()
@@ -34,30 +35,87 @@ for ball_type in range(5, 16):
 clock = pygame.time.Clock()
 DROP_COOLDOWN_MS = 180
 
-def freeze_while_paused():
-    """Fige complètement l'exécution du jeu tant qu'il est en pause ou en arrière-plan."""
+
+def render_frozen_scene():
+    """Redessine la scène figée (utile si l'utilisateur change de résolution dans les Paramètres)."""
+    pygame_handler.window.blit(pygame_handler.background_image, (0, 0))
+    pygame_handler.draw_chamber_backdrop(update=False)
+    for ball in boules.Boules.instances:
+        ball.draw(pygame_handler.window, freeze_rotation=True)
+    if games_state.next_selected_ball_type is not None:
+        fonctions_creation_boule.next_ball(
+            pygame_handler.window, physic_space.space,
+            games_state.next_selected_ball_type, games_state.next_ball_anim_time
+        )
+    pygame_handler.affichage_image()
+    pygame_handler.update_and_draw_vfx(update=False)
+    pygame_handler.draw_power_bars()
+    boutons.draw_restart_button_menu(pygame_handler.window, pygame_handler.restart_image)
+    boutons.draw_quit_button_menu(pygame_handler.window, pygame_handler.quit_image)
+    boutons.draw_podium_button_menu(pygame_handler.window, pygame_handler.podium_image)
+    boutons.draw_sound_button_menu(pygame_handler.window, pygame_handler.sound_image, games_state.music_info)
+    boutons.draw_settings_button_menu(pygame_handler.window)
+
+
+def freeze_while_paused(for_settings=False):
+    """Fige complètement l'exécution du jeu (arrière-plan, pause clavier ou menu Paramètres)."""
     if games_state.game_over:
         return
 
     games_state.paused = True
     pause_start = time.time()
-    pygame.mixer.music.pause()
-    pygame.mixer.pause()
 
-    pygame_handler.draw_pause_overlay()
-    pygame.display.flip()
+    if not for_settings:
+        pygame.mixer.music.pause()
+        pygame.mixer.pause()
+        render_frozen_scene()
+        pygame_handler.draw_pause_overlay()
+        pygame_handler.present()
+    else:
+        boutons.settings_visible = True
 
     while games_state.paused and games_state.running:
         for ev in pygame.event.get():
             if ev.type == pygame.QUIT:
                 games_state.running = False
                 games_state.paused = False
-            elif ev.type == pygame.MOUSEBUTTONDOWN and ev.button == 1:
-                games_state.paused = False
-            elif ev.type == pygame.KEYDOWN and ev.key in (pygame.K_p, pygame.K_ESCAPE):
-                games_state.paused = False
-        clock.tick(15)
+                boutons.settings_visible = False
+            elif ev.type == pygame.KEYDOWN and ev.key == pygame.K_F11:
+                pygame_handler.toggle_fullscreen()
+                if not for_settings:
+                    render_frozen_scene()
+                    pygame_handler.draw_pause_overlay()
+                    pygame_handler.present()
+            elif for_settings:
+                if ev.type == pygame.KEYDOWN and ev.key == pygame.K_ESCAPE:
+                    boutons.settings_visible = False
+                    pygame_handler.dragging_slider = None
+                elif ev.type in (pygame.WINDOWFOCUSLOST, pygame.WINDOWMINIMIZED):
+                    if time.time() >= pygame_handler.ignore_focus_loss_until:
+                        pygame.mixer.music.pause()
+                elif ev.type == pygame.WINDOWFOCUSGAINED:
+                    if games_state.music_info and not games_state.red_screen_playing:
+                        pygame.mixer.music.unpause()
+                else:
+                    pygame_handler.handle_settings_event(ev)
+            else:
+                if ev.type == pygame.MOUSEBUTTONDOWN and ev.button == 1:
+                    games_state.paused = False
+                elif ev.type == pygame.KEYDOWN and ev.key in (pygame.K_p, pygame.K_ESCAPE):
+                    games_state.paused = False
 
+        if for_settings:
+            if not boutons.settings_visible:
+                games_state.paused = False
+            else:
+                render_frozen_scene()
+                pygame_handler.draw_settings_menu()
+                pygame_handler.present()
+                clock.tick(30)
+        else:
+            clock.tick(15)
+
+    # Décale tous les chronomètres du temps passé figé
     paused_duration = time.time() - pause_start
     for b in list(games_state.time_elapsed.keys()):
         games_state.time_elapsed[b] += paused_duration
@@ -70,16 +128,23 @@ def freeze_while_paused():
     if games_state.music_info and not games_state.red_screen_playing:
         pygame.mixer.music.unpause()
 
+
 while games_state.running:
     events = pygame.event.get()
 
     for event in events:
         if event.type == pygame.QUIT:
             games_state.running = False
+        elif event.type == pygame.KEYDOWN and event.key == pygame.K_F11:
+            pygame_handler.toggle_fullscreen()
         elif event.type in (pygame.WINDOWFOCUSLOST, pygame.WINDOWMINIMIZED):
-            freeze_while_paused()
+            if time.time() >= pygame_handler.ignore_focus_loss_until:
+                freeze_while_paused(for_settings=False)
         elif event.type == pygame.KEYDOWN and event.key in (pygame.K_p, pygame.K_ESCAPE):
-            freeze_while_paused()
+            if boutons.podium_visible:
+                boutons.podium_visible = False
+            else:
+                freeze_while_paused(for_settings=False)
 
     if not games_state.running:
         break
@@ -91,7 +156,7 @@ while games_state.running:
                 pygame.time.set_timer(pygame.USEREVENT, 0)
 
             elif event.type == pygame.MOUSEBUTTONDOWN and event.button == 1:
-                mouse_pos = pygame.mouse.get_pos()
+                mouse_pos = settings_manager.get_mouse_pos()
 
                 if games_state.can_delete_a_boule:
                     if boutons.DELETE_CLICK_ZONE.collidepoint(mouse_pos):
@@ -104,11 +169,17 @@ while games_state.running:
                 # 1. Boutons du menu et barres de pouvoirs cliquables
                 if boutons.RESTART_MENU_RECT.collidepoint(mouse_pos):
                     games_state.antigravity_armed_until = 0.0
+                    boutons.close_all_menus()
                     RestartFunction.restart_game(games_state, pygame_handler, physic_space)
 
                 elif boutons.PODIUM_MENU_RECT.collidepoint(mouse_pos):
                     games_state.antigravity_armed_until = 0.0
                     boutons.toggle_podium()
+
+                elif boutons.SETTINGS_MENU_RECT.collidepoint(mouse_pos):
+                    games_state.antigravity_armed_until = 0.0
+                    boutons.podium_visible = False
+                    freeze_while_paused(for_settings=True)
 
                 elif boutons.SOUND_MENU_RECT.collidepoint(mouse_pos):
                     games_state.antigravity_armed_until = 0.0
@@ -136,7 +207,7 @@ while games_state.running:
                 elif boutons.QUIT_MENU_RECT.collidepoint(mouse_pos):
                     games_state.running = False
 
-                # 2. Lâcher d'une planète (zone autour de la cuve 400..880, séparée des pouvoirs à x=925)
+                # 2. Lâcher d'une planète dans la cuve
                 elif (
                     not boutons.podium_visible
                     and games_state.can_create_planete
@@ -169,7 +240,7 @@ while games_state.running:
             physic_space.space.step(1 / 120.0)
             physic_space.enforce_boundaries()
 
-        # Détection fiable des boules dont le BAS dépasse la ligne haute (BOX_TOP_PYMUNK = 570)
+        # Détection des boules dont le BAS dépasse la ligne haute (BOX_TOP_PYMUNK = 570)
         now = time.time()
         danger_balls_info = []
 
@@ -222,15 +293,15 @@ while games_state.running:
 
         # 1. Fond d'écran + Intérieur spatial de la cuve
         pygame_handler.window.blit(pygame_handler.background_image, (0, 0))
-        pygame_handler.draw_chamber_backdrop()
+        pygame_handler.draw_chamber_backdrop(update=True)
 
         # 2. Dessin des boules
         for ball in boules.Boules.instances:
-            ball.draw()
+            ball.draw(pygame_handler.window)
 
         # 3. Boule de prévisualisation + ligne de visée
         if games_state.selected_ball_type is not None and not games_state.red_screen_playing:
-            mouse_x = pygame.mouse.get_pos()[0]
+            mouse_x = settings_manager.get_mouse_pos()[0]
             fonctions_creation_boule.create_preview_ball(
                 pygame_handler.window, physic_space.space, mouse_x,
                 games_state.selected_ball_type, games_state.next_Bouboule
@@ -250,25 +321,26 @@ while games_state.running:
         if games_state.can_delete_a_boule:
             physic_space.delte_ball_function(events)
 
-        # 6. Cadre plasma, barre circulaire rouge sur la boule qui dépasse, VFX et barres de pouvoirs
+        # 6. Cadre plasma, barre circulaire rouge, VFX et barres de pouvoirs
         pygame_handler.affichage_image()
         pygame_handler.draw_danger_zone_and_balls(danger_balls_info)
-        pygame_handler.update_and_draw_vfx()
+        pygame_handler.update_and_draw_vfx(update=True)
         pygame_handler.draw_power_bars()
 
         boutons.draw_restart_button_menu(pygame_handler.window, pygame_handler.restart_image)
         boutons.draw_quit_button_menu(pygame_handler.window, pygame_handler.quit_image)
         boutons.draw_podium_button_menu(pygame_handler.window, pygame_handler.podium_image)
         boutons.draw_sound_button_menu(pygame_handler.window, pygame_handler.sound_image, games_state.music_info)
+        boutons.draw_settings_button_menu(pygame_handler.window)
 
         if boutons.podium_visible:
             pygame_handler.highscores_visibles()
 
     else:
         pygame_handler.window.blit(pygame_handler.background_image, (0, 0))
-        pygame_handler.draw_chamber_backdrop()
+        pygame_handler.draw_chamber_backdrop(update=False)
         for ball in boules.Boules.instances:
-            ball.draw()
+            ball.draw(pygame_handler.window, freeze_rotation=True)
         pygame_handler.affichage_image()
 
         pygame_handler.game_over_screen()
@@ -276,10 +348,10 @@ while games_state.running:
 
         for event in events:
             if event.type == pygame.MOUSEBUTTONDOWN and event.button == 1:
-                if restart_rect.collidepoint(pygame.mouse.get_pos()):
+                if restart_rect.collidepoint(settings_manager.get_mouse_pos()):
                     RestartFunction.restart_game(games_state, pygame_handler, physic_space)
 
     clock.tick(60)
-    pygame.display.flip()
+    pygame_handler.present()
 
 pygame.quit()

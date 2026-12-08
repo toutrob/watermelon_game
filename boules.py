@@ -2,38 +2,43 @@ import math
 import time
 import pygame
 import pymunk
+import settings_manager
 from GameState import WINDOW_WIDTH, WINDOW_HEIGHT
 
 class Boules:
     instances = []
+    _raw_sprite_cache = {}
     _sprite_cache = {}
 
     DANGER_SPACE_RED = (225, 80, 110)
 
-    # Proportions calibrées sur le ratio officiel Suika Game pour une cuve de 440 x 520 px :
-    # Jupiter = 48.2% de la cuve (2 Jupiter tiennent côte à côte pour créer le Soleil)
-    # Soleil  = 55.9% de la cuve (taille imposante fidèle à la pastèque)
     # type_collision -> (rayon, masse, sprite, coeff_rotation, couleur_halo)
     BALL_CONFIG = {
         5:  (17,  14,  "eris.png",        100, (190, 200, 220)),  # Eris
-        6:  (23,  26,  "pluto 2.5.png",   110, (215, 215, 215)),  # Pluto (#c1c1c1 éclairci)
-        7:  (30,  45,  "mercury 2.png",   120, (70, 140, 210)),   # Mercury 2 (#3475b6 éclairci)
-        8:  (38,  72,  "mars.png",        130, (255, 170, 115)),  # Mars (#f79d65 éclairci)
-        9:  (47,  110, "venus.png",       140, (255, 230, 105)),  # Venus (#f9dc5c éclairci)
+        6:  (23,  26,  "pluto 2.5.png",   110, (215, 215, 215)),  # Pluto
+        7:  (30,  45,  "mercury 2.png",   120, (70, 140, 210)),   # Mercury 2
+        8:  (38,  72,  "mars.png",        130, (255, 170, 115)),  # Mars
+        9:  (47,  110, "venus.png",       140, (255, 230, 105)),  # Venus
         10: (57,  162, "earth.png",       150, (75, 155, 255)),   # Earth
-        11: (68,  231, "neptune.png",     160, (20, 95, 185)),    # Neptune (#004690 éclairci)
-        12: (80,  320, "uranus.png",      170, (100, 165, 235)),  # Uranus (#5492d9 éclairci)
-        13: (93,  432, "saturne.png",     180, (145, 30, 215)),   # Saturne (#7209b7 éclairci)
-        14: (106, 562, "jupiter.png",     190, (255, 190, 100)),  # Jupiter (#fcaf58 éclairci)
-        15: (123, 756, "sun.png",         200, (255, 195, 45)),   # Sun (#fdb31b éclairci)
+        11: (68,  231, "neptune.png",     160, (20, 95, 185)),    # Neptune
+        12: (80,  320, "uranus.png",      170, (100, 165, 235)),  # Uranus
+        13: (93,  432, "saturne.png",     180, (145, 30, 215)),   # Saturne
+        14: (106, 562, "jupiter.png",     190, (255, 190, 100)),  # Jupiter
+        15: (123, 756, "sun.png",         200, (255, 195, 45)),   # Sun
     }
 
     @classmethod
     def get_cached_sprite(cls, sprite_path, radius):
-        key = (sprite_path, radius)
+        """Redimensionne le sprite depuis l'image d'origine à la résolution native actuelle."""
+        if sprite_path not in cls._raw_sprite_cache:
+            cls._raw_sprite_cache[sprite_path] = pygame.image.load(sprite_path).convert_alpha()
+
+        pixel_size = max(4, settings_manager.sc(2 * radius))
+        key = (sprite_path, pixel_size)
         if key not in cls._sprite_cache:
-            raw_img = pygame.image.load(sprite_path).convert_alpha()
-            cls._sprite_cache[key] = pygame.transform.smoothscale(raw_img, (2 * radius, 2 * radius))
+            cls._sprite_cache[key] = pygame.transform.smoothscale(
+                cls._raw_sprite_cache[sprite_path], (pixel_size, pixel_size)
+            )
         return cls._sprite_cache[key]
 
     def __init__(self, window, center, radius, weight, type_, sprite, space, speed_coefficient, is_merge=False):
@@ -75,6 +80,7 @@ class Boules:
         self.ball_shape = ball_shape
 
     def get_screen_pos(self):
+        """Retourne la position en coordonnées logiques 1280x720."""
         return int(self.center_masque.position.x), self.window_size[1] - int(self.center_masque.position.y)
 
     def is_clicked(self, mouse_pos):
@@ -95,12 +101,16 @@ class Boules:
                 return 0.75 + 0.25 * math.sin(p * math.pi * 0.5)
         return 1.0
 
-    def draw(self, body1=None):
-        velocity = self.center_masque.velocity.x * self.speed_coefficient
-        angular_velocity = velocity / self.radius
-        alpha = angular_velocity * (1 / 60)
-        self.alpha_all = self.alpha_all + alpha
+    def draw(self, target_window=None, freeze_rotation=False):
+        win = target_window if target_window is not None else self.window
+        if not freeze_rotation:
+            velocity = self.center_masque.velocity.x * self.speed_coefficient
+            angular_velocity = velocity / self.radius
+            alpha = angular_velocity * (1 / 60)
+            self.alpha_all = self.alpha_all + alpha
+
         ball_pos = self.get_screen_pos()
+        draw_pos = settings_manager.sp(*ball_pos)
 
         clickable_rect = pygame.Rect(
             ball_pos[0] - self.radius,
@@ -109,17 +119,18 @@ class Boules:
             2 * self.radius
         )
 
-        if self.image:
+        if isinstance(self.sprite, str):
+            img = self.get_cached_sprite(self.sprite, self.radius)
             scale = self._get_pop_scale()
             if abs(scale - 1.0) > 0.015:
-                scaled_size = max(4, int(2 * self.radius * scale))
-                base_img = pygame.transform.smoothscale(self.image, (scaled_size, scaled_size))
+                scaled_size = max(4, int(img.get_width() * scale))
+                base_img = pygame.transform.smoothscale(img, (scaled_size, scaled_size))
             else:
-                base_img = self.image
+                base_img = img
 
             rotated_image = pygame.transform.rotate(base_img, -self.alpha_all)
-            rect = rotated_image.get_rect(center=ball_pos)
-            self.window.blit(rotated_image, rect.topleft)
+            rect = rotated_image.get_rect(center=draw_pos)
+            win.blit(rotated_image, rect.topleft)
 
             if self.in_danger:
                 pulse = 0.5 + 0.5 * math.sin(time.time() * 10.0)
@@ -129,9 +140,9 @@ class Boules:
                     setcolor=(*self.DANGER_SPACE_RED, overlay_alpha),
                     unsetcolor=(0, 0, 0, 0)
                 )
-                self.window.blit(tint_surf, rect.topleft)
+                win.blit(tint_surf, rect.topleft)
         else:
-            pygame.draw.circle(self.window, self.sprite, ball_pos, self.radius)
+            pygame.draw.circle(win, self.sprite, draw_pos, settings_manager.sc(self.radius))
 
         return clickable_rect
 
