@@ -18,7 +18,6 @@ class PygameStuff:
     def __init__(self, game_state):
         self.game_state = game_state
         self.window_size = WINDOW_SIZE
-        # Fenêtre 16:9 par défaut (1280 x 720), prête pour le passage en pygame.SCALED | pygame.FULLSCREEN
         self.window = pygame.display.set_mode(self.window_size)
         pygame.display.set_caption("Watermelon Game")
 
@@ -36,7 +35,6 @@ class PygameStuff:
         self.red_game_over.set_alpha(0)
         self.red_game_over.fill((225, 80, 110))
 
-        # Fond vitré spatial de la cuve (440 x 520)
         self.chamber_glass = pygame.Surface((BOX_WIDTH, BOX_HEIGHT), pygame.SRCALPHA)
         self.chamber_glass.fill((10, 14, 36, 90))
         for gx in range(44, BOX_WIDTH, 44):
@@ -58,7 +56,6 @@ class PygameStuff:
         self.shockwaves = []
         self.floating_texts = []
 
-        # Mise à l'échelle propre du fond d'écran en 1280 x 720 (16:9)
         raw_bg = pygame.image.load("espace watermelon game (2).png").convert()
         self.background_image = pygame.transform.smoothscale(raw_bg, self.window_size)
 
@@ -72,7 +69,8 @@ class PygameStuff:
             (34, 34)
         )
         self.image_boules_life_cycle = pygame.image.load('Design_sans_titre__3_-removebg-preview.png').convert_alpha()
-        self.life_cycle_rect = self.image_boules_life_cycle.get_rect(center=(210, 430))
+        # Rapproché du bord gauche (x = 148) pour libérer l'espace autour de la cuve centrale
+        self.life_cycle_rect = self.image_boules_life_cycle.get_rect(center=(148, 435))
 
         pygame.mixer.music.load('musique_fond.mp3')
         pygame.mixer.music.play(-1)
@@ -195,6 +193,7 @@ class PygameStuff:
 
         self.window.blit(self.image_boules_life_cycle, self.life_cycle_rect.topleft)
 
+        # Panneau Score & Record aligné à 24px du bord gauche
         self._draw_panel(24, 82, 240, 88)
         score_surf = self.font_score.render(f"Score : {self.game_state.score}", True, (255, 255, 255))
         self.window.blit(score_surf, (39, 90))
@@ -349,11 +348,12 @@ class PygameStuff:
             self.window.blit(txt_surf, pos)
 
     def delete_boule_message(self):
-        self._draw_panel(920, 325, 300, 64, border_color=(180, 90, 255))
+        # Aligné juste au-dessus des barres de pouvoirs à droite (x = 966..1256)
+        self._draw_panel(966, 325, 290, 64, border_color=(180, 90, 255))
         msg1 = self.font_delete_boule.render("Cliquez sur une planète à aspirer", True, (255, 255, 255))
         msg2 = self.font_delete_boule.render("(Clic droit ou barre : Annuler)", True, (215, 185, 255))
-        self.window.blit(msg1, msg1.get_rect(center=(1070, 345)))
-        self.window.blit(msg2, msg2.get_rect(center=(1070, 368)))
+        self.window.blit(msg1, msg1.get_rect(center=(1111, 345)))
+        self.window.blit(msg2, msg2.get_rect(center=(1111, 368)))
 
     def draw_pause_overlay(self):
         overlay = pygame.Surface(self.window_size, pygame.SRCALPHA)

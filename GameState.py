@@ -20,7 +20,7 @@ BOX_BOTTOM_SCREEN = BOX_TOP_SCREEN + BOX_HEIGHT  # 670
 BOX_TOP_PYMUNK = WINDOW_HEIGHT - BOX_TOP_SCREEN       # 570
 BOX_BOTTOM_PYMUNK = WINDOW_HEIGHT - BOX_BOTTOM_SCREEN # 50
 
-# Position de la soucoupe volante (recalculée proportionnellement de 1200x700 vers 1280x720)
+# Position de la soucoupe volante (alignée sur l'arrière-plan 1280x720 et la colonne droite)
 UFO_X = 1106
 UFO_NEXT_TEXT_Y = 125
 UFO_NEXT_BALL_Y = 192

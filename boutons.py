@@ -7,14 +7,16 @@ podium_visible = False
 
 # Bouton Rejouer centré sur la fenêtre 1280x720 (x_centre = 640)
 RESTART_GAMEOVER_RECT = pygame.Rect(BOX_CENTER_X - 110, 580, 220, 52)
-RESTART_MENU_RECT = pygame.Rect(24, 22, 44, 44)
-QUIT_MENU_RECT = pygame.Rect(84, 22, 44, 44)
-PODIUM_MENU_RECT = pygame.Rect(144, 22, 44, 44)
-SOUND_MENU_RECT = pygame.Rect(204, 22, 44, 44)
 
-# Barres centrées dans la colonne droite (860..1280 -> x=925..1215), loin de la cuve
-DELETE_CLICK_ZONE = pygame.Rect(925, 405, 290, 58)
-ANTIGRAVITY_CLICK_ZONE = pygame.Rect(925, 490, 290, 58)
+# Boutons menu collés près du bord gauche (marge 24px)
+RESTART_MENU_RECT = pygame.Rect(24, 22, 44, 44)
+QUIT_MENU_RECT = pygame.Rect(82, 22, 44, 44)
+PODIUM_MENU_RECT = pygame.Rect(140, 22, 44, 44)
+SOUND_MENU_RECT = pygame.Rect(198, 22, 44, 44)
+
+# Barres de pouvoirs rapprochées du bord droit (966..1256 -> marge exacte de 24px du bord 1280)
+DELETE_CLICK_ZONE = pygame.Rect(966, 405, 290, 58)
+ANTIGRAVITY_CLICK_ZONE = pygame.Rect(966, 490, 290, 58)
 
 DELETE_BOULE_RECT = DELETE_CLICK_ZONE
 ANTIGRAVITY_RECT = ANTIGRAVITY_CLICK_ZONE
